@@ -1,0 +1,29 @@
+<!-- Owner: backend member -->
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>واجهة الأستاذ - التحقق من الحضور بالصوت</title>
+</head>
+<body>
+  <h1>تسجيل الحضور بالصوت (الأستاذ)</h1>
+
+  <button id="startBtn" type="button">ابدأ الحضور</button>
+
+  <div>
+    <strong>العد التنازلي:</strong>
+    <span id="countdown">--</span>
+  </div>
+
+  <h2>قائمة الحاضرين</h2>
+  <ul id="attendees"></ul>
+
+  <script src="/dsp.js"></script>
+  <script>
+    // TODO: On start button click, call POST /api/session/start to get { session_id, code, duration_sec }.
+    // TODO: Call sendSound(code, 12) to broadcast the acoustic code.
+    // TODO: Start a countdown timer (15 seconds) and poll GET /api/session/{session_id} to update #attendees.
+  </script>
+</body>
+</html>

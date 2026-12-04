@@ -1,0 +1,28 @@
+<!-- Owner: backend member -->
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>واجهة الطالب - التحقق من الحضور بالصوت</title>
+</head>
+<body>
+  <h1>تسجيل الحضور بالصوت (الطالب)</h1>
+
+  <label for="studentName">اسم الطالب:</label>
+  <input id="studentName" type="text" placeholder="أدخل اسمك">
+  <button id="submitBtn" type="button">سجّل حضوري</button>
+
+  <div id="result"></div>
+
+  <script src="/dsp.js"></script>
+  <script>
+    // TODO: On "سجّل حضوري" click:
+    // 1. Validate studentName is not empty.
+    // 2. Call GET /api/session/active to obtain { session_id } (never receives the code).
+    // 3. Call const res = await receiveSound() to capture the 16-bit code from audio.
+    // 4. If res.ok, call POST /api/attendance/verify with { session_id, student_name, code: res.code }.
+    // 5. Display accepted/rejected message inside #result.
+  </script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!-- Owner: audio member -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>DSP Test</title>
+</head>
+<body>
+  <h1>DSP Module Test</h1>
+
+  <button id="sendBtn" type="button">Send Sound (Mock)</button>
+  <button id="receiveBtn" type="button">Receive Sound (Mock)</button>
+
+  <pre id="output">Ready.</pre>
+
+  <script src="/dsp.js"></script>
+  <script>
+    const output = document.getElementById("output");
+
+    document.getElementById("sendBtn").addEventListener("click", async () => {
+      output.textContent = "Calling sendSound...";
+      await sendSound("1011001010110010", 12);
+      output.textContent = "sendSound called (check console for logged arguments).";
+    });
+
+    document.getElementById("receiveBtn").addEventListener("click", async () => {
+      output.textContent = "Listening (mock 2s)...";
+      const result = await receiveSound();
+      output.textContent = JSON.stringify(result, null, 2);
+    });
+  </script>
+</body>
+</html>
