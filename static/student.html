@@ -3,26 +3,414 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="data:,">
-  <title>واجهة الطالب - التحقق من الحضور بالصوت</title>
+  <title>تسجيل الحضور - الطالب</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.25rem 1rem 2.5rem;
+      background: #f3f5f8;
+      color: #1f2937;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 440px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #111827;
+    }
+    .mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: #e8f1fc;
+      color: #1558b0;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .mode-switch-btn {
+      background: #ffffff;
+      color: #1a6ed8;
+      border: 1px solid #bfd7fa;
+      border-radius: 999px;
+      padding: 0.12rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+      padding: 1.4rem;
+      margin-bottom: 1.15rem;
+    }
+    .card-title {
+      margin: 0 0 1rem;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #111827;
+    }
+    .field {
+      margin-bottom: 1rem;
+    }
+    label {
+      display: block;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 0.4rem;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 0.78rem 0.9rem;
+      font-size: 1rem;
+      font-family: inherit;
+      color: #111827;
+      background: #f9fafb;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      outline: none;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    input[type="text"]:focus {
+      border-color: #1a6ed8;
+      background: #ffffff;
+    }
+    .manual-session {
+      margin-bottom: 1rem;
+      font-size: 0.85rem;
+      color: #6b7280;
+    }
+    .manual-session summary {
+      cursor: pointer;
+      user-select: none;
+      margin-bottom: 0.5rem;
+    }
+    .btn-primary {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      background: #1a6ed8;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 0.95rem 1.25rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: #155bc0;
+    }
+    .btn-primary:disabled {
+      opacity: 0.85;
+      cursor: not-allowed;
+    }
+    .btn-primary.listening {
+      animation: pulse 1.3s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(26, 110, 216, 0.38); }
+      50% { box-shadow: 0 0 0 10px rgba(26, 110, 216, 0); }
+    }
+    .mic-icon {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .status-hint {
+      margin-top: 0.75rem;
+      text-align: center;
+      font-size: 0.9rem;
+      color: #4b5563;
+      min-height: 1.4rem;
+    }
+    .result-card {
+      display: none;
+      border-radius: 16px;
+      padding: 1.6rem 1.25rem;
+      text-align: center;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    }
+    .result-card.accepted {
+      display: block;
+      background: #e6f4ea;
+      border: 1px solid #a8dab5;
+      color: #137333;
+    }
+    .result-card.rejected {
+      display: block;
+      background: #fce8e6;
+      border: 1px solid #f6aea9;
+      color: #c5221f;
+    }
+    .result-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 0.65rem;
+      display: block;
+    }
+    .result-title {
+      margin: 0;
+      font-size: 1.75rem;
+      font-weight: 800;
+    }
+    .result-subtitle {
+      margin: 0.4rem 0 0;
+      font-size: 0.98rem;
+      font-weight: 600;
+    }
+  </style>
 </head>
 <body>
-  <h1>تسجيل الحضور بالصوت (الطالب)</h1>
+  <div class="container">
+    <header class="topbar">
+      <h1>تسجيل الحضور</h1>
+      <div class="mode-pill">
+        <span id="modeLabel"></span>
+        <button id="modeToggleBtn" class="mode-switch-btn" type="button"></button>
+      </div>
+    </header>
 
-  <label for="studentName">اسم الطالب:</label>
-  <input id="studentName" type="text" placeholder="أدخل اسمك">
-  <button id="submitBtn" type="button">سجّل حضوري</button>
+    <section class="card">
+      <h2 class="card-title">التسجيل الصوتي</h2>
 
-  <div id="result"></div>
+      <div class="field">
+        <label for="studentName">الاسم الكامل</label>
+        <input id="studentName" type="text" placeholder="أدخل اسمك الكامل" autocomplete="name">
+      </div>
 
-  <script src="/dsp.js"></script>
+      <details class="manual-session">
+        <summary>رقم الجلسة (يُجلب تلقائياً)</summary>
+        <input id="sessionId" type="text" placeholder="اتركه فارغاً للجلب التلقائي">
+      </details>
+
+      <button id="submitBtn" class="btn-primary" type="button">
+        <svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+        </svg>
+        <span id="submitBtnText">تسجيل الحضور</span>
+      </button>
+
+      <div id="statusHint" class="status-hint" aria-live="polite"></div>
+    </section>
+
+    <section id="result" class="result-card" aria-live="polite"></section>
+  </div>
+
+  <script src="/dsp.js?v=4"></script>
   <script>
-    // TODO: On "سجّل حضوري" click:
-    // 1. Validate studentName is not empty.
-    // 2. Call GET /api/session/active to obtain { session_id } (never receives the code).
-    // 3. Call const res = await receiveSound() to capture the 16-bit code from audio.
-    // 4. If res.ok, call POST /api/attendance/verify with { session_id, student_name, code: res.code }.
-    // 5. Display accepted/rejected message inside #result.
+    const studentNameInput = document.getElementById("studentName");
+    const sessionIdInput = document.getElementById("sessionId");
+    const submitBtn = document.getElementById("submitBtn");
+    const submitBtnText = document.getElementById("submitBtnText");
+    const modeToggleBtn = document.getElementById("modeToggleBtn");
+    const modeLabelEl = document.getElementById("modeLabel");
+    const statusHintEl = document.getElementById("statusHint");
+    const resultEl = document.getElementById("result");
+
+    let fallbackMode = "audible";
+
+    function readAudioMode() {
+      return typeof window.getAudioMode === "function" ? window.getAudioMode() : fallbackMode;
+    }
+
+    async function applyAudioMode(mode) {
+      fallbackMode = mode;
+      if (typeof window.setAudioMode === "function") {
+        await window.setAudioMode(mode);
+      }
+    }
+
+    function updateModeUI() {
+      const mode = readAudioMode();
+      if (mode === "audible") {
+        modeLabelEl.textContent = "مسموع";
+        modeToggleBtn.textContent = "تبديل";
+      } else {
+        modeLabelEl.textContent = "فوق صوتي";
+        modeToggleBtn.textContent = "تبديل";
+      }
+    }
+
+    modeToggleBtn.addEventListener("click", async () => {
+      const next = readAudioMode() === "audible" ? "ultrasonic" : "audible";
+      await applyAudioMode(next);
+      updateModeUI();
+    });
+
+    updateModeUI();
+
+    document.addEventListener("DOMContentLoaded", () => {
+      try {
+        const savedName = localStorage.getItem("student_name");
+        if (savedName) {
+          studentNameInput.value = savedName;
+        }
+      } catch (_) {}
+    });
+
+    studentNameInput.addEventListener("input", () => {
+      try {
+        localStorage.setItem("student_name", studentNameInput.value.trim());
+      } catch (_) {}
+    });
+
+    function hideResult() {
+      resultEl.className = "result-card";
+      resultEl.innerHTML = "";
+    }
+
+    function showAccepted(elapsedSec) {
+      resultEl.className = "result-card accepted";
+      const timeText = typeof elapsedSec === "number" ? `تم التحقق في ${elapsedSec} ثانية` : "تم التحقق بنجاح";
+      resultEl.innerHTML = `
+        <svg class="result-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        <p class="result-title">حاضر</p>
+        <p class="result-subtitle">${timeText}</p>
+      `;
+    }
+
+    function showRejected(reason) {
+      resultEl.className = "result-card rejected";
+      resultEl.innerHTML = "";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "result-icon");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "2.5");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = `<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>`;
+
+      const title = document.createElement("p");
+      title.className = "result-title";
+      title.textContent = "لم يتم التسجيل";
+
+      const subtitle = document.createElement("p");
+      subtitle.className = "result-subtitle";
+      subtitle.textContent = reason || "تم رفض تسجيل الحضور.";
+
+      resultEl.appendChild(svg);
+      resultEl.appendChild(title);
+      resultEl.appendChild(subtitle);
+    }
+
+    function setListeningState(listening) {
+      submitBtn.classList.toggle("listening", listening);
+      submitBtnText.textContent = listening ? "جاري الاستماع للصوت..." : "تسجيل الحضور";
+    }
+
+    submitBtn.addEventListener("click", async () => {
+      const studentName = studentNameInput.value.trim();
+      if (!studentName) {
+        statusHintEl.textContent = "";
+        showRejected("يرجى إدخال الاسم الكامل أولاً.");
+        studentNameInput.focus();
+        return;
+      }
+
+      try {
+        localStorage.setItem("student_name", studentName);
+      } catch (_) {}
+
+      hideResult();
+      submitBtn.disabled = true;
+
+      try {
+        let sessionId = sessionIdInput.value.trim();
+        if (!sessionId) {
+          statusHintEl.textContent = "جاري البحث عن الجلسة النشطة...";
+          const activeResp = await fetch("/api/session/active", { cache: "no-store" });
+          if (!activeResp.ok) {
+            statusHintEl.textContent = "";
+            showRejected("لا توجد جلسة حضور نشطة حالياً.");
+            return;
+          }
+          const activeData = await activeResp.json();
+          sessionId = activeData.session_id;
+          if (activeData.mode === "audible" || activeData.mode === "ultrasonic") {
+            await applyAudioMode(activeData.mode);
+            updateModeUI();
+          }
+        } else {
+          const sessResp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+          if (sessResp.ok) {
+            const sessData = await sessResp.json();
+            if (sessData.mode === "audible" || sessData.mode === "ultrasonic") {
+              await applyAudioMode(sessData.mode);
+              updateModeUI();
+            }
+          }
+        }
+
+        statusHintEl.textContent = "";
+        setListeningState(true);
+        const soundRes = await receiveSound();
+        setListeningState(false);
+
+        if (!soundRes || !soundRes.ok) {
+          console.warn("[Student] فشل استقبال الكود:", soundRes);
+          showRejected((soundRes && soundRes.reason) ? soundRes.reason : "لم يتم التقاط إشارة واضحة.");
+          return;
+        }
+
+        console.log("[Student] الكود المستقبَل (Received code):", soundRes.code, "| session_id:", sessionId);
+        statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
+        const verifyResp = await fetch("/api/attendance/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            student_name: studentName,
+            code: soundRes.code
+          })
+        });
+
+        statusHintEl.textContent = "";
+        const data = await verifyResp.json();
+        if (data.accepted) {
+          showAccepted(data.elapsed_sec);
+        } else {
+          showRejected(data.message || "تم رفض تسجيل الحضور.");
+        }
+      } catch (err) {
+        console.error("Attendance error:", err);
+        setListeningState(false);
+        statusHintEl.textContent = "";
+        showRejected("حدث خطأ أثناء الاتصال بالخادم أو الميكروفون.");
+      } finally {
+        setListeningState(false);
+        submitBtn.disabled = false;
+      }
+    });
   </script>
 </body>
 </html>
