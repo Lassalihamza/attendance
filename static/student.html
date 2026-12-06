@@ -16,10 +16,7 @@
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
       line-height: 1.6;
     }
-    .container {
-      max-width: 440px;
-      margin: 0 auto;
-    }
+    .container { max-width: 440px; margin: 0 auto; }
     .topbar {
       display: flex;
       align-items: center;
@@ -27,12 +24,7 @@
       gap: 0.75rem;
       margin-bottom: 1.25rem;
     }
-    .topbar h1 {
-      margin: 0;
-      font-size: 1.4rem;
-      font-weight: 700;
-      color: #111827;
-    }
+    .topbar h1 { margin: 0; font-size: 1.4rem; font-weight: 700; color: #111827; }
     .mode-pill {
       display: inline-flex;
       align-items: center;
@@ -61,15 +53,8 @@
       padding: 1.4rem;
       margin-bottom: 1.15rem;
     }
-    .card-title {
-      margin: 0 0 1rem;
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: #111827;
-    }
-    .field {
-      margin-bottom: 1rem;
-    }
+    .card-title { margin: 0 0 1rem; font-size: 1.1rem; font-weight: 700; color: #111827; }
+    .field { margin-bottom: 1rem; }
     label {
       display: block;
       font-size: 0.92rem;
@@ -87,22 +72,10 @@
       border: 1px solid #d1d5db;
       border-radius: 12px;
       outline: none;
-      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    input[type="text"]:focus {
-      border-color: #1a6ed8;
-      background: #ffffff;
-    }
-    .manual-session {
-      margin-bottom: 1rem;
-      font-size: 0.85rem;
-      color: #6b7280;
-    }
-    .manual-session summary {
-      cursor: pointer;
-      user-select: none;
-      margin-bottom: 0.5rem;
-    }
+    input[type="text"]:focus { border-color: #1a6ed8; background: #ffffff; }
+    .manual-session { margin-bottom: 1rem; font-size: 0.85rem; color: #6b7280; }
+    .manual-session summary { cursor: pointer; user-select: none; margin-bottom: 0.5rem; }
     .btn-primary {
       width: 100%;
       display: inline-flex;
@@ -117,27 +90,15 @@
       font-size: 1.05rem;
       font-weight: 700;
       cursor: pointer;
-      transition: background 0.15s ease, transform 0.1s ease;
     }
-    .btn-primary:hover:not(:disabled) {
-      background: #155bc0;
-    }
-    .btn-primary:disabled {
-      opacity: 0.85;
-      cursor: not-allowed;
-    }
-    .btn-primary.listening {
-      animation: pulse 1.3s ease-in-out infinite;
-    }
+    .btn-primary:hover:not(:disabled) { background: #155bc0; }
+    .btn-primary:disabled { opacity: 0.85; cursor: not-allowed; }
+    .btn-primary.listening { animation: pulse 1.3s ease-in-out infinite; }
     @keyframes pulse {
       0%, 100% { box-shadow: 0 0 0 0 rgba(26, 110, 216, 0.38); }
       50% { box-shadow: 0 0 0 10px rgba(26, 110, 216, 0); }
     }
-    .mic-icon {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-    }
+    .mic-icon { width: 20px; height: 20px; flex-shrink: 0; }
     .status-hint {
       margin-top: 0.75rem;
       text-align: center;
@@ -164,22 +125,9 @@
       border: 1px solid #f6aea9;
       color: #c5221f;
     }
-    .result-icon {
-      width: 56px;
-      height: 56px;
-      margin: 0 auto 0.65rem;
-      display: block;
-    }
-    .result-title {
-      margin: 0;
-      font-size: 1.75rem;
-      font-weight: 800;
-    }
-    .result-subtitle {
-      margin: 0.4rem 0 0;
-      font-size: 0.98rem;
-      font-weight: 600;
-    }
+    .result-icon { width: 56px; height: 56px; margin: 0 auto 0.65rem; display: block; }
+    .result-title { margin: 0; font-size: 1.75rem; font-weight: 800; }
+    .result-subtitle { margin: 0.4rem 0 0; font-size: 0.98rem; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -220,7 +168,7 @@
     <section id="result" class="result-card" aria-live="polite"></section>
   </div>
 
-  <script src="/dsp.js?v=4"></script>
+  <script src="/dsp.js?v=5"></script>
   <script>
     const studentNameInput = document.getElementById("studentName");
     const sessionIdInput = document.getElementById("sessionId");
@@ -231,33 +179,25 @@
     const statusHintEl = document.getElementById("statusHint");
     const resultEl = document.getElementById("result");
 
-    let fallbackMode = "audible";
-
     function readAudioMode() {
-      return typeof window.getAudioMode === "function" ? window.getAudioMode() : fallbackMode;
+      return typeof window.getAudioMode === "function" ? window.getAudioMode() : "ultrasonic";
     }
 
-    async function applyAudioMode(mode) {
-      fallbackMode = mode;
+    function applyAudioMode(mode) {
       if (typeof window.setAudioMode === "function") {
-        await window.setAudioMode(mode);
+        window.setAudioMode(mode);
       }
     }
 
     function updateModeUI() {
       const mode = readAudioMode();
-      if (mode === "audible") {
-        modeLabelEl.textContent = "مسموع";
-        modeToggleBtn.textContent = "تبديل";
-      } else {
-        modeLabelEl.textContent = "فوق صوتي";
-        modeToggleBtn.textContent = "تبديل";
-      }
+      modeLabelEl.textContent = mode === "audible" ? "مسموع" : "فوق صوتي";
+      modeToggleBtn.textContent = "تبديل";
     }
 
-    modeToggleBtn.addEventListener("click", async () => {
+    modeToggleBtn.addEventListener("click", () => {
       const next = readAudioMode() === "audible" ? "ultrasonic" : "audible";
-      await applyAudioMode(next);
+      applyAudioMode(next);
       updateModeUI();
     });
 
@@ -266,9 +206,7 @@
     document.addEventListener("DOMContentLoaded", () => {
       try {
         const savedName = localStorage.getItem("student_name");
-        if (savedName) {
-          studentNameInput.value = savedName;
-        }
+        if (savedName) studentNameInput.value = savedName;
       } catch (_) {}
     });
 
@@ -283,22 +221,40 @@
       resultEl.innerHTML = "";
     }
 
-    function showAccepted(elapsedSec) {
+    function showAccepted(elapsedSec, snrDb) {
       resultEl.className = "result-card accepted";
-      const timeText = typeof elapsedSec === "number" ? `تم التحقق في ${elapsedSec} ثانية` : "تم التحقق بنجاح";
-      resultEl.innerHTML = `
-        <svg class="result-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"/>
-          <path d="m9 12 2 2 4-4"/>
-        </svg>
-        <p class="result-title">حاضر</p>
-        <p class="result-subtitle">${timeText}</p>
-      `;
+      resultEl.innerHTML = "";
+
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "result-icon");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "2.5");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = `<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`;
+
+      const title = document.createElement("p");
+      title.className = "result-title";
+      title.textContent = "حاضر";
+
+      const subtitle = document.createElement("p");
+      subtitle.className = "result-subtitle";
+      const timePart = typeof elapsedSec === "number" ? `تم التحقق في ${elapsedSec} ثانية` : "تم التحقق بنجاح";
+      const snrPart = typeof snrDb === "number" ? ` (SNR: +${snrDb} dB)` : "";
+      subtitle.textContent = timePart + snrPart;
+
+      resultEl.appendChild(svg);
+      resultEl.appendChild(title);
+      resultEl.appendChild(subtitle);
     }
 
     function showRejected(reason) {
       resultEl.className = "result-card rejected";
       resultEl.innerHTML = "";
+
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("class", "result-icon");
       svg.setAttribute("viewBox", "0 0 24 24");
@@ -329,6 +285,8 @@
     }
 
     submitBtn.addEventListener("click", async () => {
+      if (typeof window.unlockAudio === "function") window.unlockAudio();
+
       const studentName = studentNameInput.value.trim();
       if (!studentName) {
         statusHintEl.textContent = "";
@@ -346,6 +304,8 @@
 
       try {
         let sessionId = sessionIdInput.value.trim();
+        let sessionAudioParams = null;
+
         if (!sessionId) {
           statusHintEl.textContent = "جاري البحث عن الجلسة النشطة...";
           const activeResp = await fetch("/api/session/active", { cache: "no-store" });
@@ -356,16 +316,18 @@
           }
           const activeData = await activeResp.json();
           sessionId = activeData.session_id;
+          sessionAudioParams = activeData.audio_params || null;
           if (activeData.mode === "audible" || activeData.mode === "ultrasonic") {
-            await applyAudioMode(activeData.mode);
+            applyAudioMode(activeData.mode);
             updateModeUI();
           }
         } else {
           const sessResp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
           if (sessResp.ok) {
             const sessData = await sessResp.json();
+            sessionAudioParams = sessData.audio_params || null;
             if (sessData.mode === "audible" || sessData.mode === "ultrasonic") {
-              await applyAudioMode(sessData.mode);
+              applyAudioMode(sessData.mode);
               updateModeUI();
             }
           }
@@ -373,7 +335,10 @@
 
         statusHintEl.textContent = "";
         setListeningState(true);
-        const soundRes = await receiveSound();
+        const soundRes = await receiveSound({
+          mode: readAudioMode(),
+          ...(sessionAudioParams || {})
+        });
         setListeningState(false);
 
         if (!soundRes || !soundRes.ok) {
@@ -382,22 +347,26 @@
           return;
         }
 
-        console.log("[Student] الكود المستقبَل (Received code):", soundRes.code, "| session_id:", sessionId);
+        console.log("[Student] code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| session_id:", sessionId);
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
+
         const verifyResp = await fetch("/api/attendance/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             session_id: sessionId,
             student_name: studentName,
-            code: soundRes.code
+            code: soundRes.code,
+            snr_db: soundRes.snrDb,
+            decode_ms: soundRes.decodeMs,
+            sample_rate: soundRes.sampleRate
           })
         });
 
         statusHintEl.textContent = "";
         const data = await verifyResp.json();
         if (data.accepted) {
-          showAccepted(data.elapsed_sec);
+          showAccepted(data.elapsed_sec, soundRes.snrDb);
         } else {
           showRejected(data.message || "تم رفض تسجيل الحضور.");
         }

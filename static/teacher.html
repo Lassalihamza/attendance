@@ -16,10 +16,7 @@
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
       line-height: 1.6;
     }
-    .container {
-      max-width: 850px;
-      margin: 0 auto;
-    }
+    .container { max-width: 850px; margin: 0 auto; }
     .topbar {
       display: flex;
       flex-wrap: wrap;
@@ -28,12 +25,7 @@
       gap: 0.75rem;
       margin-bottom: 1.5rem;
     }
-    .topbar h1 {
-      margin: 0;
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #111827;
-    }
+    .topbar h1 { margin: 0; font-size: 1.5rem; font-weight: 700; color: #111827; }
     .mode-pill {
       display: inline-flex;
       align-items: center;
@@ -54,11 +46,8 @@
       font-size: 0.8rem;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s ease;
     }
-    .mode-switch-btn:hover {
-      background: #f5f9ff;
-    }
+    .mode-switch-btn:hover { background: #f5f9ff; }
     .card {
       background: #ffffff;
       border-radius: 16px;
@@ -72,12 +61,7 @@
       justify-content: space-between;
       margin-bottom: 1rem;
     }
-    .card-title {
-      margin: 0;
-      font-size: 1.125rem;
-      font-weight: 700;
-      color: #111827;
-    }
+    .card-title { margin: 0; font-size: 1.125rem; font-weight: 700; color: #111827; }
     .session-controls {
       display: flex;
       flex-wrap: wrap;
@@ -94,23 +78,10 @@
       font-size: 1.05rem;
       font-weight: 700;
       cursor: pointer;
-      transition: background 0.15s ease, transform 0.1s ease;
     }
-    .btn-primary:hover:not(:disabled) {
-      background: #155bc0;
-    }
-    .btn-primary:active:not(:disabled) {
-      transform: scale(0.99);
-    }
-    .btn-primary:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-    .timer-area {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-    }
+    .btn-primary:hover:not(:disabled) { background: #155bc0; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .timer-area { display: flex; align-items: center; gap: 1rem; }
     .countdown-box {
       display: flex;
       align-items: baseline;
@@ -127,15 +98,8 @@
       min-width: 3.2rem;
       text-align: center;
     }
-    .soundwave {
-      display: none;
-      align-items: center;
-      gap: 4px;
-      height: 32px;
-    }
-    .soundwave.active {
-      display: inline-flex;
-    }
+    .soundwave { display: none; align-items: center; gap: 4px; height: 32px; }
+    .soundwave.active { display: inline-flex; }
     .soundwave span {
       display: block;
       width: 4px;
@@ -170,24 +134,15 @@
       font-size: 0.85rem;
       font-weight: 700;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
+    table { width: 100%; border-collapse: collapse; }
     th, td {
       text-align: right;
       padding: 0.75rem 0.6rem;
       border-bottom: 1px solid #eef1f5;
       font-size: 0.95rem;
     }
-    th {
-      color: #6b7280;
-      font-weight: 600;
-      font-size: 0.875rem;
-    }
-    tbody tr:last-child td {
-      border-bottom: none;
-    }
+    th { color: #6b7280; font-weight: 600; font-size: 0.875rem; }
+    tbody tr:last-child td { border-bottom: none; }
     .status-badge {
       display: inline-block;
       background: #e6f4ea;
@@ -197,11 +152,7 @@
       font-size: 0.85rem;
       font-weight: 700;
     }
-    .empty-row td {
-      text-align: center;
-      color: #9ca3af;
-      padding: 1.5rem 0.5rem;
-    }
+    .empty-row td { text-align: center; color: #9ca3af; padding: 1.5rem 0.5rem; }
   </style>
 </head>
 <body>
@@ -244,20 +195,21 @@
         <thead>
           <tr>
             <th>الطالب</th>
-            <th>الوقت</th>
+            <th>زمن التحقق</th>
+            <th>جودة الإشارة (SNR)</th>
             <th>الحالة</th>
           </tr>
         </thead>
         <tbody id="attendees">
           <tr class="empty-row">
-            <td colspan="3">لا يوجد طلاب مسجلون بعد.</td>
+            <td colspan="4">لا يوجد طلاب مسجلون بعد.</td>
           </tr>
         </tbody>
       </table>
     </section>
   </div>
 
-  <script src="/dsp.js?v=4"></script>
+  <script src="/dsp.js?v=5"></script>
   <script>
     const startBtn = document.getElementById("startBtn");
     const modeToggleBtn = document.getElementById("modeToggleBtn");
@@ -271,86 +223,78 @@
 
     let countdownTimer = null;
     let pollTimer = null;
-    let attendeeTimes = new Map();
-    let fallbackMode = "audible";
 
     function readAudioMode() {
-      return typeof window.getAudioMode === "function" ? window.getAudioMode() : fallbackMode;
+      return typeof window.getAudioMode === "function" ? window.getAudioMode() : "ultrasonic";
     }
 
-    async function applyAudioMode(mode) {
-      fallbackMode = mode;
+    function applyAudioMode(mode) {
       if (typeof window.setAudioMode === "function") {
-        await window.setAudioMode(mode);
+        window.setAudioMode(mode);
       }
     }
 
     function updateModeUI() {
-      const mode = readAudioMode();
-      if (mode === "audible") {
-        modeLabelEl.textContent = "مسموع (2000/2800 Hz)";
+      const cfg = typeof window.getAudioConfig === "function"
+        ? window.getAudioConfig()
+        : { mode: "ultrasonic", f0: 18000, f1: 18800 };
+
+      if (cfg.mode === "audible") {
+        modeLabelEl.textContent = `مسموع (${cfg.f0}/${cfg.f1} Hz)`;
         modeToggleBtn.textContent = "تبديل لفوق الصوتي";
       } else {
-        modeLabelEl.textContent = "فوق صوتي (16500/17300 Hz)";
+        modeLabelEl.textContent = `فوق صوتي (${cfg.f0}/${cfg.f1} Hz)`;
         modeToggleBtn.textContent = "تبديل للمسموع";
       }
     }
 
-    modeToggleBtn.addEventListener("click", async () => {
+    modeToggleBtn.addEventListener("click", () => {
       const next = readAudioMode() === "audible" ? "ultrasonic" : "audible";
-      await applyAudioMode(next);
+      applyAudioMode(next);
       updateModeUI();
     });
 
     updateModeUI();
 
     function clearTimers() {
-      if (countdownTimer) {
-        clearInterval(countdownTimer);
-        countdownTimer = null;
-      }
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     }
 
     function setBroadcasting(active) {
       soundwaveEl.classList.toggle("active", active);
     }
 
-    function renderAttendees(attendees) {
+    function renderAttendees(records, fallbackNames = []) {
       attendeesEl.innerHTML = "";
-      attendeesCountEl.textContent = String(attendees.length);
+      const rows = (records && records.length > 0)
+        ? records
+        : fallbackNames.map((name) => ({ student_name: name, elapsed_sec: null, snr_db: null }));
 
-      if (attendees.length === 0) {
+      attendeesCountEl.textContent = String(rows.length);
+
+      if (rows.length === 0) {
         const emptyTr = document.createElement("tr");
         emptyTr.className = "empty-row";
         const emptyTd = document.createElement("td");
-        emptyTd.colSpan = 3;
+        emptyTd.colSpan = 4;
         emptyTd.textContent = "لا يوجد طلاب مسجلون بعد.";
         emptyTr.appendChild(emptyTd);
         attendeesEl.appendChild(emptyTr);
         return;
       }
 
-      for (const name of attendees) {
-        if (!attendeeTimes.has(name)) {
-          const nowStr = new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit"
-          });
-          attendeeTimes.set(name, nowStr);
-        }
-
+      for (const rec of rows) {
         const tr = document.createElement("tr");
 
         const tdName = document.createElement("td");
-        tdName.textContent = name;
+        tdName.textContent = rec.student_name;
 
         const tdTime = document.createElement("td");
-        tdTime.textContent = attendeeTimes.get(name);
+        tdTime.textContent = typeof rec.elapsed_sec === "number" ? `${rec.elapsed_sec}s` : "--";
+
+        const tdSnr = document.createElement("td");
+        tdSnr.textContent = typeof rec.snr_db === "number" ? `+${rec.snr_db} dB` : "--";
 
         const tdStatus = document.createElement("td");
         const badge = document.createElement("span");
@@ -360,6 +304,7 @@
 
         tr.appendChild(tdName);
         tr.appendChild(tdTime);
+        tr.appendChild(tdSnr);
         tr.appendChild(tdStatus);
         attendeesEl.appendChild(tr);
       }
@@ -367,12 +312,13 @@
 
     async function fetchAttendees(sessionId) {
       try {
-        const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`);
+        const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        renderAttendees(data.attendees || []);
+        renderAttendees(data.records || [], data.attendees || []);
         if (!data.active) {
           clearTimers();
+          if (typeof window.stopSound === "function") window.stopSound();
           setBroadcasting(false);
           countdownEl.textContent = "0s";
           statusEl.textContent = "انتهت الجلسة.";
@@ -384,8 +330,11 @@
     }
 
     startBtn.addEventListener("click", async () => {
+      // فك قفل الصوت فوراً داخل سياق ضغطة الزر قبل أي استدعاء شبكي
+      if (typeof window.unlockAudio === "function") window.unlockAudio();
+      if (typeof window.stopSound === "function") window.stopSound();
+
       clearTimers();
-      attendeeTimes = new Map();
       startBtn.disabled = true;
       statusEl.textContent = "جاري إنشاء الجلسة...";
       renderAttendees([]);
@@ -396,12 +345,11 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: readAudioMode() })
         });
-        if (!resp.ok) {
-          throw new Error(`HTTP ${resp.status}`);
-        }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
         const data = await resp.json();
-        const { session_id, code, duration_sec } = data;
-        console.log("[Teacher] الكود المرسل (Sent code):", code, "| session_id:", session_id);
+        const { session_id, code, duration_sec, broadcast_sec, mode, audio_params } = data;
+        console.log("[Teacher] session_id:", session_id, "| mode:", mode, "| code:", code);
 
         sessionIdEl.textContent = session_id;
         let remaining = Number(duration_sec) || 15;
@@ -409,18 +357,17 @@
         statusEl.textContent = "جاري بث الإشارة الصوتية واستقبال الحضور...";
         setBroadcasting(true);
 
-        // Start acoustic broadcast (12 seconds) concurrently with countdown & polling
-        Promise.resolve(sendSound(code, 12))
+        const txDuration = Number(broadcast_sec) || 12;
+        sendSound(code, txDuration, { mode, ...(audio_params || {}) })
           .then(() => {
             setBroadcasting(false);
           })
           .catch((err) => {
             console.error("sendSound error:", err);
             setBroadcasting(false);
-            statusEl.textContent = "حدث خطأ أثناء البث الصوتي.";
+            statusEl.textContent = "حدث خطأ أثناء البث الصوتي: " + err.message;
           });
 
-        // Countdown every 1 second
         countdownTimer = setInterval(() => {
           remaining -= 1;
           if (remaining <= 0) {
@@ -436,11 +383,8 @@
           }
         }, 1000);
 
-        // Poll attendees every 1 second
         fetchAttendees(session_id);
-        pollTimer = setInterval(() => {
-          fetchAttendees(session_id);
-        }, 1000);
+        pollTimer = setInterval(() => fetchAttendees(session_id), 1000);
       } catch (err) {
         console.error("Failed to start session:", err);
         setBroadcasting(false);

@@ -1,34 +1,118 @@
-<!-- Owner: audio member -->
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8">
-  <link rel="icon" href="data:,">
-  <title>DSP Test</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>اختبار فك تشفير BFSK (المعزول)</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 20px auto; padding: 15px; background: #f7f7f7; color: #222; }
+    .card { background: #fff; padding: 16px; border-radius: 10px; margin-bottom: 18px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; font-size: 1.15rem; }
+    input { width: 100%; padding: 10px; font-size: 1.05rem; font-family: monospace; box-sizing: border-box; margin-bottom: 10px; direction: ltr; text-align: center; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    button { padding: 12px; font-size: 0.95rem; border: none; border-radius: 8px; cursor: pointer; background: #2563eb; color: #fff; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    button.stop { background: #dc2626; width: 100%; }
+    button.gen { background: #4b5563; width: 100%; margin-bottom: 10px; }
+    .result { padding: 12px; border-radius: 8px; margin-top: 12px; font-size: 0.95rem; line-height: 1.6; display: none; }
+    .result.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
+    .result.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
+    .result.wait { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; display: block; }
+    .mono { font-family: monospace; direction: ltr; display: inline-block; font-weight: bold; font-size: 1.05rem; background: rgba(0,0,0,0.06); padding: 2px 6px; border-radius: 4px; }
+    .info { font-size: 0.85rem; color: #555; margin-top: 6px; }
+  </style>
 </head>
 <body>
-  <h1>DSP Module Test</h1>
 
-  <button id="sendBtn" type="button">Send Sound (Mock)</button>
-  <button id="receiveBtn" type="button">Receive Sound (Mock)</button>
+  <div class="card">
+    <h2>1. المُرسِل (افتح هذا القسم على الحاسوب)</h2>
+    <p class="info">كود التجربة (16 بت):</p>
+    <input id="code-input" value="1011001010110010" maxlength="16" />
+    <button class="gen" id="btn-random">توليد كود عشوائي جديد (16 بت)</button>
+    <div class="btn-row">
+      <button id="btn-tx-audible">بث مسموع (2000/2800)</button>
+      <button id="btn-tx-ultra">بث شبه فوق صوتي (18k/18.8k)</button>
+    </div>
+    <button class="stop" id="btn-stop-tx">إيقاف البث</button>
+    <p class="info" id="tx-status">الحالة: متوقف</p>
+  </div>
 
-  <pre id="output">Ready.</pre>
+  <div class="card">
+    <h2>2. المُستقبِل (افتح هذا القسم على الهاتف)</h2>
+    <p class="info">اضغط زر الاستقبال أثناء البث (يسجل 3.6 ثوانٍ ثم يستخرج الكود):</p>
+    <div class="btn-row">
+      <button id="btn-rx-audible">استقبال مسموع (3.6s)</button>
+      <button id="btn-rx-ultra">استقبال شبه فوق صوتي (3.6s)</button>
+    </div>
+    <div id="rx-result" class="result"></div>
+  </div>
 
-  <script src="/dsp.js"></script>
+  <script src="./dsp.js?v=5"></script>
   <script>
-    const output = document.getElementById("output");
+    const codeInput = document.getElementById("code-input");
+    const txStatus = document.getElementById("tx-status");
+    const rxResult = document.getElementById("rx-result");
+    const btnRxAudible = document.getElementById("btn-rx-audible");
+    const btnRxUltra = document.getElementById("btn-rx-ultra");
 
-    document.getElementById("sendBtn").addEventListener("click", async () => {
-      output.textContent = "Calling sendSound...";
-      await sendSound("1011001010110010", 12);
-      output.textContent = "sendSound called (check console for logged arguments).";
-    });
+    document.getElementById("btn-random").onclick = () => {
+      let bits = "";
+      for (let i = 0; i < 16; i++) bits += Math.random() < 0.5 ? "0" : "1";
+      codeInput.value = bits;
+    };
 
-    document.getElementById("receiveBtn").addEventListener("click", async () => {
-      output.textContent = "Listening (mock 2s)...";
-      const result = await receiveSound();
-      output.textContent = JSON.stringify(result, null, 2);
-    });
+    async function startTx(mode) {
+      unlockAudio();
+      const code = codeInput.value.trim();
+      try {
+        const packetBits = buildPacket(code);
+        const cfg = getAudioConfig(mode);
+        txStatus.innerHTML =
+          `يبث الآن (${cfg.f0}/${cfg.f1} Hz) لمدة 12 ثانية.<br>الحزمة المرسلة (32 بت): <span class="mono">${packetBits}</span>`;
+        const res = await sendSound(code, 12, mode);
+        if (!res.stoppedEarly) {
+          txStatus.textContent = "الحالة: اكتمل البث (12 ثانية).";
+        }
+      } catch (err) {
+        txStatus.textContent = "خطأ: " + err.message;
+      }
+    }
+
+    document.getElementById("btn-tx-audible").onclick = () => startTx("audible");
+    document.getElementById("btn-tx-ultra").onclick = () => startTx("ultrasonic");
+    document.getElementById("btn-stop-tx").onclick = () => {
+      stopSound();
+      txStatus.textContent = "الحالة: متوقف";
+    };
+
+    async function runRx(mode) {
+      unlockAudio();
+      btnRxAudible.disabled = true;
+      btnRxUltra.disabled = true;
+      rxResult.className = "result wait";
+      rxResult.textContent = "جاري الاستماع لمدة 3.6 ثوانٍ وفك التشفير...";
+
+      const tStart = performance.now();
+      const res = await receiveSound(mode);
+      const totalSec = ((performance.now() - tStart) / 1000).toFixed(2);
+
+      if (res.ok) {
+        rxResult.className = "result ok";
+        rxResult.innerHTML =
+          `<strong>نجح فك التشفير! (CRC-8 سليم 100%)</strong><br>` +
+          `الكود المستخرج: <span class="mono">${res.code}</span><br>` +
+          `قوة الإشارة (SNR): <strong>+${res.snrDb} dB</strong> | زمن الحساب: <strong>${res.decodeMs} ms</strong> | الزمن الكلي: <strong>${totalSec}s</strong>`;
+      } else {
+        rxResult.className = "result fail";
+        rxResult.textContent = `فشل الاستقبال: ${res.reason} (الزمن الكلي: ${totalSec}s)`;
+      }
+
+      btnRxAudible.disabled = false;
+      btnRxUltra.disabled = false;
+    }
+
+    btnRxAudible.onclick = () => runRx("audible");
+    btnRxUltra.onclick = () => runRx("ultrasonic");
   </script>
 </body>
 </html>
