@@ -128,6 +128,13 @@
     .result-icon { width: 56px; height: 56px; margin: 0 auto 0.65rem; display: block; }
     .result-title { margin: 0; font-size: 1.75rem; font-weight: 800; }
     .result-subtitle { margin: 0.4rem 0 0; font-size: 0.98rem; font-weight: 600; }
+    .result-diag {
+      margin: 0.55rem 0 0;
+      font-size: 0.78rem;
+      font-family: monospace;
+      direction: ltr;
+      opacity: 0.85;
+    }
   </style>
 </head>
 <body>
@@ -145,12 +152,12 @@
 
       <div class="field">
         <label for="studentName">الاسم الكامل</label>
-        <input id="studentName" type="text" placeholder="أدخل اسمك الكامل" autocomplete="name">
+        <input id="studentName" type="text" maxlength="60" placeholder="أدخل اسمك الكامل" autocomplete="name">
       </div>
 
       <details class="manual-session">
         <summary>رقم الجلسة (يُجلب تلقائياً)</summary>
-        <input id="sessionId" type="text" placeholder="اتركه فارغاً للجلب التلقائي">
+        <input id="sessionId" type="text" maxlength="16" placeholder="اتركه فارغاً للجلب التلقائي">
       </details>
 
       <button id="submitBtn" class="btn-primary" type="button">
@@ -168,8 +175,9 @@
     <section id="result" class="result-card" aria-live="polite"></section>
   </div>
 
-  <script src="/dsp.js?v=5"></script>
+  <script src="/dsp.js?v=6"></script>
   <script>
+    const MAX_NAME_LEN = 60;
     const studentNameInput = document.getElementById("studentName");
     const sessionIdInput = document.getElementById("sessionId");
     const submitBtn = document.getElementById("submitBtn");
@@ -206,13 +214,13 @@
     document.addEventListener("DOMContentLoaded", () => {
       try {
         const savedName = localStorage.getItem("student_name");
-        if (savedName) studentNameInput.value = savedName;
+        if (savedName) studentNameInput.value = savedName.slice(0, MAX_NAME_LEN);
       } catch (_) {}
     });
 
     studentNameInput.addEventListener("input", () => {
       try {
-        localStorage.setItem("student_name", studentNameInput.value.trim());
+        localStorage.setItem("student_name", studentNameInput.value.trim().slice(0, MAX_NAME_LEN));
       } catch (_) {}
     });
 
@@ -251,7 +259,7 @@
       resultEl.appendChild(subtitle);
     }
 
-    function showRejected(reason) {
+    function showRejected(reason, diagText = "") {
       resultEl.className = "result-card rejected";
       resultEl.innerHTML = "";
 
@@ -277,11 +285,74 @@
       resultEl.appendChild(svg);
       resultEl.appendChild(title);
       resultEl.appendChild(subtitle);
+
+      if (diagText) {
+        const diag = document.createElement("p");
+        diag.className = "result-diag";
+        diag.textContent = diagText;
+        resultEl.appendChild(diag);
+      }
     }
 
     function setListeningState(listening) {
       submitBtn.classList.toggle("listening", listening);
       submitBtnText.textContent = listening ? "جاري الاستماع للصوت..." : "تسجيل الحضور";
+    }
+
+    async function fetchSessionInfo(manualSessionId) {
+      try {
+        if (!manualSessionId) {
+          const resp = await fetch("/api/session/active", { cache: "no-store" });
+          if (!resp.ok) {
+            return { ok: false, reason: "لا توجد جلسة حضور نشطة حالياً." };
+          }
+          const data = await resp.json();
+          return {
+            ok: true,
+            sessionId: data.session_id,
+            mode: data.mode,
+            audioParams: data.audio_params || null
+          };
+        }
+
+        const resp = await fetch(`/api/session/${encodeURIComponent(manualSessionId)}`, { cache: "no-store" });
+        if (!resp.ok) {
+          return { ok: false, reason: "رقم الجلسة غير موجود." };
+        }
+        const data = await resp.json();
+        if (!data.active) {
+          return { ok: false, reason: "انتهت مهلة الجلسة (15 ثانية)." };
+        }
+        return {
+          ok: true,
+          sessionId: manualSessionId,
+          mode: data.mode,
+          audioParams: data.audio_params || null
+        };
+      } catch (_) {
+        return { ok: false, reason: "تعذر الاتصال بالخادم (تحقق من الشبكة)." };
+      }
+    }
+
+    async function postVerifyWithRetry(payload, maxAttempts = 2) {
+      let lastErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const resp = await fetch("/api/attendance/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          return await resp.json();
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts) {
+            statusHintEl.textContent = "الشبكة ضعيفة، جاري إعادة إرسال الكود...";
+            await new Promise((r) => setTimeout(r, 800));
+          }
+        }
+      }
+      throw lastErr;
     }
 
     submitBtn.addEventListener("click", async () => {
@@ -294,6 +365,12 @@
         studentNameInput.focus();
         return;
       }
+      if (studentName.length > MAX_NAME_LEN) {
+        statusHintEl.textContent = "";
+        showRejected(`الاسم طويل جداً (الحد الأقصى ${MAX_NAME_LEN} حرفاً).`);
+        studentNameInput.focus();
+        return;
+      }
 
       try {
         localStorage.setItem("student_name", studentName);
@@ -303,68 +380,61 @@
       submitBtn.disabled = true;
 
       try {
-        let sessionId = sessionIdInput.value.trim();
-        let sessionAudioParams = null;
+        const manualSessionId = sessionIdInput.value.trim();
 
-        if (!sessionId) {
-          statusHintEl.textContent = "جاري البحث عن الجلسة النشطة...";
-          const activeResp = await fetch("/api/session/active", { cache: "no-store" });
-          if (!activeResp.ok) {
-            statusHintEl.textContent = "";
-            showRejected("لا توجد جلسة حضور نشطة حالياً.");
-            return;
-          }
-          const activeData = await activeResp.json();
-          sessionId = activeData.session_id;
-          sessionAudioParams = activeData.audio_params || null;
-          if (activeData.mode === "audible" || activeData.mode === "ultrasonic") {
-            applyAudioMode(activeData.mode);
-            updateModeUI();
-          }
-        } else {
-          const sessResp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
-          if (sessResp.ok) {
-            const sessData = await sessResp.json();
-            sessionAudioParams = sessData.audio_params || null;
-            if (sessData.mode === "audible" || sessData.mode === "ultrasonic") {
-              applyAudioMode(sessData.mode);
-              updateModeUI();
-            }
-          }
-        }
-
-        statusHintEl.textContent = "";
+        // تشغيل التسجيل الصوتي وجلب بيانات الجلسة بالتوازي لتوفير وقت الشبكة
         setListeningState(true);
-        const soundRes = await receiveSound({
-          mode: readAudioMode(),
-          ...(sessionAudioParams || {})
-        });
+        statusHintEl.textContent = "جاري الاستماع للصوت (5.2 ثوانٍ)...";
+        const [sessionRes, captureRes] = await Promise.all([
+          fetchSessionInfo(manualSessionId),
+          captureAudio()
+        ]);
         setListeningState(false);
 
-        if (!soundRes || !soundRes.ok) {
-          console.warn("[Student] فشل استقبال الكود:", soundRes);
-          showRejected((soundRes && soundRes.reason) ? soundRes.reason : "لم يتم التقاط إشارة واضحة.");
+        if (!sessionRes.ok) {
+          statusHintEl.textContent = "";
+          showRejected(sessionRes.reason);
           return;
         }
 
-        console.log("[Student] code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| session_id:", sessionId);
+        if (sessionRes.mode === "audible" || sessionRes.mode === "ultrasonic") {
+          applyAudioMode(sessionRes.mode);
+          updateModeUI();
+        }
+
+        if (!captureRes.ok) {
+          statusHintEl.textContent = "";
+          showRejected(captureRes.reason);
+          return;
+        }
+
+        const soundRes = decodeCapturedAudio(captureRes.samples, captureRes.sampleRate, {
+          mode: readAudioMode(),
+          ...(sessionRes.audioParams || {})
+        });
+
+        if (!soundRes || !soundRes.ok) {
+          console.warn("[Student] فشل فك التشفير:", soundRes);
+          statusHintEl.textContent = "";
+          const d = (soundRes && soundRes.diagnostics) || {};
+          const diagText = `Preamble: ${d.preambleHits ?? 0} | CRC: ${d.crcHits ?? 0}${d.bestSnrDb !== null && d.bestSnrDb !== undefined ? ` | SNR: ${d.bestSnrDb}dB` : ""}`;
+          showRejected((soundRes && soundRes.reason) ? soundRes.reason : "لم يتم التقاط إشارة واضحة.", diagText);
+          return;
+        }
+
+        console.log("[Student] code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| diag:", soundRes.diagnostics);
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
 
-        const verifyResp = await fetch("/api/attendance/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionId,
-            student_name: studentName,
-            code: soundRes.code,
-            snr_db: soundRes.snrDb,
-            decode_ms: soundRes.decodeMs,
-            sample_rate: soundRes.sampleRate
-          })
+        const data = await postVerifyWithRetry({
+          session_id: sessionRes.sessionId,
+          student_name: studentName,
+          code: soundRes.code,
+          snr_db: soundRes.snrDb,
+          decode_ms: soundRes.decodeMs,
+          sample_rate: soundRes.sampleRate
         });
 
         statusHintEl.textContent = "";
-        const data = await verifyResp.json();
         if (data.accepted) {
           showAccepted(data.elapsed_sec, soundRes.snrDb);
         } else {

@@ -25,7 +25,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 SESSION_DURATION_SEC = 15
 BROADCAST_DURATION_SEC = 12
 MAX_FAILED_ATTEMPTS_PER_STUDENT = 3
-
+MAX_STUDENT_NAME_LENGTH = 60
 # Single Source of Truth لمعاملات الصوت لكل وضع
 AUDIO_PROFILES: dict[str, dict[str, float | int]] = {
     "ultrasonic": {"f0": 18000, "f1": 18800, "bit_duration_sec": 0.05},
@@ -120,7 +120,19 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
             "message": "يرجى إدخال اسم الطالب.",
             "elapsed_sec": elapsed_sec,
         }
+    if not student_name:
+        return {
+            "accepted": False,
+            "message": "يرجى إدخال اسم الطالب.",
+            "elapsed_sec": elapsed_sec,
+        }
 
+    if len(student_name) > MAX_STUDENT_NAME_LENGTH:
+        return {
+            "accepted": False,
+            "message": f"اسم الطالب طويل جداً (الحد الأقصى {MAX_STUDENT_NAME_LENGTH} حرفاً).",
+            "elapsed_sec": elapsed_sec,
+        }
     if now > session["expires_at"]:
         return {
             "accepted": False,

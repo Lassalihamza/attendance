@@ -1,5 +1,5 @@
 // ============================================================
-// وحدة معالجة الإشارة الصوتية (DSP) — النسخة المتكاملة (MVP v1.1)
+// وحدة معالجة الإشارة الصوتية (DSP) — النسخة المحسّنة (MVP v1.2)
 // ============================================================
 (function (global) {
   "use strict";
@@ -10,9 +10,9 @@
     CRC_BITS: 8,                // طول فحص الأخطاء CRC-8
     BIT_DURATION_SEC: 0.05,     // 50ms لكل بت (20 بت/ثانية)
     GAP_SEC: 0.2,               // 200ms صمت بين كل تكرار وآخر
-    RECORD_DURATION_SEC: 3.6,   // مدة التسجيل الافتراضية لهاتف الطالب
+    RECORD_DURATION_SEC: 5.2,   // يضمن حزمتين كاملتين في أسوأ توقيت: (2+1)*1.8 - 0.2 = 5.2s
     MIN_SNR_DB: 6,              // أقل SNR مقبول لرفض الضوضاء العشوائية
-    DEFAULT_MODE: "ultrasonic", // الوضع الافتراضي الموحد للمشروع
+    DEFAULT_MODE: "ultrasonic",
     MODES: {
       ultrasonic: { f0: 18000, f1: 18800, gain: 0.85 },
       audible: { f0: 2000, f1: 2800, gain: 0.15 }
@@ -36,9 +36,6 @@
     return txCtx;
   }
 
-  /**
-   * تُستدعى فور ضغطة المستخدم (قبل fetch) لضمان فك قفل الصوت في Safari وiOS
-   */
   function unlockAudio() {
     try {
       const ctx = ensureTxContext();
@@ -59,9 +56,6 @@
     return currentMode;
   }
 
-  /**
-   * يدمج الوضع الحالي مع أي معاملات مرسلة من الخادم (يدعم camelCase وsnake_case)
-   */
   function resolveConfig(modeOrOptions) {
     let mode = currentMode;
     let opts = {};
@@ -83,10 +77,11 @@
       Number(opts.bitDurationSec || opts.bit_duration_sec) || DSP_CONFIG.BIT_DURATION_SEC;
 
     const totalBits = DSP_CONFIG.PREAMBLE.length + DSP_CONFIG.CODE_BITS + DSP_CONFIG.CRC_BITS;
-    const twoCyclesSec = 2 * (totalBits * bitDurationSec + DSP_CONFIG.GAP_SEC);
+    const cycleSec = totalBits * bitDurationSec + DSP_CONFIG.GAP_SEC;
+    const minTwoPacketsSec = 3 * cycleSec - DSP_CONFIG.GAP_SEC;
     const recordDurationSec =
       Number(opts.recordDurationSec || opts.record_duration_sec) ||
-      Math.max(DSP_CONFIG.RECORD_DURATION_SEC, Number(twoCyclesSec.toFixed(2)));
+      Math.max(DSP_CONFIG.RECORD_DURATION_SEC, Number(minTwoPacketsSec.toFixed(2)));
 
     return { mode, f0, f1, gain, bitDurationSec, recordDurationSec };
   }
@@ -95,9 +90,6 @@
     return resolveConfig(modeOrOptions);
   }
 
-  /**
-   * تحسب 8 بتات لفحص الأخطاء (CRC-8) باستخدام كثير الحدود 0x07
-   */
   function computeCRC8(bitString) {
     let crc = 0x00;
     for (let i = 0; i < bitString.length; i++) {
@@ -111,9 +103,6 @@
     return crc.toString(2).padStart(8, "0");
   }
 
-  /**
-   * تبني الحزمة الكاملة (32 بت): Preamble (8) + Code (16) + CRC-8 (8)
-   */
   function buildPacket(code16) {
     if (!/^[01]{16}$/.test(code16)) {
       throw new Error("الكود يجب أن يتكون من 16 بت (أصفار وآحاد فقط).");
@@ -121,9 +110,6 @@
     return DSP_CONFIG.PREAMBLE + code16 + computeCRC8(code16);
   }
 
-  /**
-   * توقف البث الصوتي فوراً وتُنهي الـ Promise المفتوح بأمان
-   */
   function stopSound() {
     txSessionToken += 1;
     const src = currentSource;
@@ -143,9 +129,6 @@
     }
   }
 
-  /**
-   * تبث الكود صوتياً بتقنية BFSK متصل الطور وتُرجع Promise ينتهي عند انتهاء البث
-   */
   async function sendSound(code, durationSec = 12, modeOrOptions = null) {
     stopSound();
     const myToken = txSessionToken;
@@ -239,7 +222,7 @@
   }
 
   // ============================================================
-  // قسم الاستقبال وفك التشفير (Goertzel + Sync + CRC-8)
+  // قسم الاستقبال وفك التشفير (Goertzel + Sync + CRC-8 + Diagnostics)
   // ============================================================
 
   const WORKLET_CODE = `
@@ -355,7 +338,6 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
     const SUBSTEPS = 10;
     const stepSamples = samplesPerBit / SUBSTEPS;
 
-    // 20% تجاهل بداية البت (صدى البت السابق) + 70% نافذة تحليل نظيفة
     const guardStart = Math.round(sr * (cfg.bitDurationSec * 0.2));
     const winLen = Math.round(sr * (cfg.bitDurationSec * 0.7));
 
@@ -374,7 +356,12 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
     const maxStart = numFrames - 1 - (totalBits - 1) * SUBSTEPS;
 
     if (maxStart < 0) {
-      return { ok: false, code: null, reason: "مدة التسجيل غير كافية لتحليل الحزمة." };
+      return {
+        ok: false,
+        code: null,
+        reason: "مدة التسجيل غير كافية لتحليل الحزمة.",
+        diagnostics: { preambleHits: 0, crcHits: 0, bestSnrDb: null }
+      };
     }
 
     const e0 = new Float64Array(numFrames);
@@ -386,6 +373,8 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       e1[i] = goertzelPower(samples, offset, win, coeff1);
     }
 
+    let preambleHits = 0;
+    let crcHits = 0;
     let bestMatch = null;
 
     for (let k = 0; k <= maxStart; k++) {
@@ -399,6 +388,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
         }
       }
       if (!preambleOk) continue;
+      preambleHits += 1;
 
       let code16 = "";
       for (let b = 0; b < DSP_CONFIG.CODE_BITS; b++) {
@@ -413,6 +403,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       }
 
       if (computeCRC8(code16) !== rxCrc) continue;
+      crcHits += 1;
 
       let sumWin = 0;
       let sumNoise = 0;
@@ -430,59 +421,100 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       }
     }
 
+    const diagnostics = {
+      preambleHits,
+      crcHits,
+      bestSnrDb: bestMatch ? Number(bestMatch.snrDb.toFixed(1)) : null
+    };
+
     if (bestMatch && bestMatch.snrDb >= DSP_CONFIG.MIN_SNR_DB) {
       return {
         ok: true,
         code: bestMatch.code,
-        snrDb: Number(bestMatch.snrDb.toFixed(1))
+        snrDb: Number(bestMatch.snrDb.toFixed(1)),
+        diagnostics
       };
     }
 
-    return {
-      ok: false,
-      code: null,
-      reason: "لم يتم التقاط حزمة صوتية سليمة (تأكد أن البث يعمل وأن الصوت مرتفع)."
-    };
+    let reason = "لم يتم التقاط حزمة صوتية سليمة.";
+    if (preambleHits === 0) {
+      reason = "لم يتم رصد بداية الإشارة (Preamble) — تأكد أن البث يعمل والصوت مرتفع.";
+    } else if (crcHits === 0) {
+      reason = "تم رصد الإشارة لكنها تضررت بالضوضاء أو الصدى (فشل فحص CRC-8).";
+    } else if (bestMatch) {
+      reason = `الإشارة ضعيفة مقارنة بالضوضاء (SNR: ${bestMatch.snrDb.toFixed(1)} dB).`;
+    }
+
+    return { ok: false, code: null, reason, diagnostics };
   }
 
-  async function receiveSound(modeOrOptions = null) {
-    const cfg = resolveConfig(modeOrOptions);
+  /**
+   * المرحلة 1 من الاستقبال المتوازي: تسجيل الصوت الخام فوراً دون انتظار الشبكة
+   */
+  async function captureAudio(durationSec = DSP_CONFIG.RECORD_DURATION_SEC) {
     try {
-      const { samples, sampleRate } = await recordRawAudio(cfg.recordDurationSec);
-      const maxFreq = Math.max(cfg.f0, cfg.f1);
-      if (sampleRate < maxFreq * 2 + 2000) {
-        return {
-          ok: false,
-          code: null,
-          sampleRate,
-          mode: cfg.mode,
-          reason: `معدل العينات (${sampleRate} Hz) لا يكفي لالتقاط التردد ${maxFreq} Hz.`
-        };
-      }
-
-      const t0 = performance.now();
-      const result = decodeBFSK(samples, sampleRate, cfg);
-      const decodeMs = Math.round(performance.now() - t0);
-
-      return {
-        ...result,
-        decodeMs,
-        sampleRate,
-        mode: cfg.mode,
-        f0: cfg.f0,
-        f1: cfg.f1
-      };
+      const { samples, sampleRate } = await recordRawAudio(durationSec);
+      return { ok: true, samples, sampleRate, durationSec };
     } catch (err) {
       return {
         ok: false,
-        code: null,
-        mode: cfg.mode,
+        samples: null,
+        sampleRate: null,
+        durationSec,
         reason: "تعذر فتح الميكروفون: " + err.message
       };
     }
   }
 
-  // التصدير على النطاق العام للتوافق التام مع teacher.html وstudent.html وdsp-test.html
+  /**
+   * المرحلة 2 من الاستقبال المتوازي: فك التشفير بعد وصول معاملات الجلسة من الخادم
+   */
+  function decodeCapturedAudio(samples, sampleRate, modeOrOptions = null) {
+    const cfg = resolveConfig(modeOrOptions);
+    const maxFreq = Math.max(cfg.f0, cfg.f1);
+    if (sampleRate < maxFreq * 2 + 2000) {
+      return {
+        ok: false,
+        code: null,
+        sampleRate,
+        mode: cfg.mode,
+        reason: `معدل العينات (${sampleRate} Hz) لا يكفي لالتقاط التردد ${maxFreq} Hz.`,
+        diagnostics: { preambleHits: 0, crcHits: 0, bestSnrDb: null }
+      };
+    }
+
+    const t0 = performance.now();
+    const result = decodeBFSK(samples, sampleRate, cfg);
+    const decodeMs = Math.round(performance.now() - t0);
+
+    return {
+      ...result,
+      decodeMs,
+      sampleRate,
+      mode: cfg.mode,
+      f0: cfg.f0,
+      f1: cfg.f1
+    };
+  }
+
+  /**
+   * الدالة الموحدة (تُستخدم في الاختبار المعزول أو عند توفر المعاملات مسبقاً)
+   */
+  async function receiveSound(modeOrOptions = null) {
+    const cfg = resolveConfig(modeOrOptions);
+    const cap = await captureAudio(cfg.recordDurationSec);
+    if (!cap.ok) {
+      return {
+        ok: false,
+        code: null,
+        mode: cfg.mode,
+        reason: cap.reason,
+        diagnostics: { preambleHits: 0, crcHits: 0, bestSnrDb: null }
+      };
+    }
+    return decodeCapturedAudio(cap.samples, cap.sampleRate, cfg);
+  }
+
   const api = {
     DSP_CONFIG,
     getAudioMode,
@@ -493,6 +525,8 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
     buildPacket,
     sendSound,
     stopSound,
+    captureAudio,
+    decodeCapturedAudio,
     receiveSound
   };
 
@@ -506,5 +540,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
   global.buildPacket = buildPacket;
   global.sendSound = sendSound;
   global.stopSound = stopSound;
+  global.captureAudio = captureAudio;
+  global.decodeCapturedAudio = decodeCapturedAudio;
   global.receiveSound = receiveSound;
 })(window);
