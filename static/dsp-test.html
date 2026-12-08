@@ -1,118 +1,226 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>اختبار فك تشفير BFSK (المعزول)</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مختبر DSP — مقارنة BFSK و Hybrid CSS</title>
   <style>
-    body { font-family: sans-serif; max-width: 600px; margin: 20px auto; padding: 15px; background: #f7f7f7; color: #222; }
-    .card { background: #fff; padding: 16px; border-radius: 10px; margin-bottom: 18px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    h2 { margin-top: 0; font-size: 1.15rem; }
-    input { width: 100%; padding: 10px; font-size: 1.05rem; font-family: monospace; box-sizing: border-box; margin-bottom: 10px; direction: ltr; text-align: center; }
-    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-    button { padding: 12px; font-size: 0.95rem; border: none; border-radius: 8px; cursor: pointer; background: #2563eb; color: #fff; }
-    button:disabled { background: #9ca3af; cursor: not-allowed; }
-    button.stop { background: #dc2626; width: 100%; }
-    button.gen { background: #4b5563; width: 100%; margin-bottom: 10px; }
-    .result { padding: 12px; border-radius: 8px; margin-top: 12px; font-size: 0.95rem; line-height: 1.6; display: none; }
-    .result.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
-    .result.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
-    .result.wait { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; display: block; }
-    .mono { font-family: monospace; direction: ltr; display: inline-block; font-weight: bold; font-size: 1.05rem; background: rgba(0,0,0,0.06); padding: 2px 6px; border-radius: 4px; }
-    .info { font-size: 0.85rem; color: #555; margin-top: 6px; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.25rem 1rem 2.5rem;
+      background: #f3f5f8;
+      color: #1f2937;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      line-height: 1.6;
+    }
+    .container { max-width: 720px; margin: 0 auto; }
+    h1 { margin: 0 0 1rem; font-size: 1.45rem; color: #111827; }
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+      padding: 1.2rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 { margin: 0 0 0.8rem; font-size: 1.08rem; color: #111827; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; margin-bottom: 0.75rem; }
+    select, input[type="text"], input[type="number"] {
+      padding: 0.55rem 0.75rem;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      background: #f9fafb;
+    }
+    .mono { font-family: monospace; direction: ltr; }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 0.65rem 1rem;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary { background: #1a6ed8; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-dark { background: #111827; color: #fff; }
+    .btn-light { background: #e5e7eb; color: #111827; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .log {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.9rem;
+      border-radius: 10px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      direction: ltr;
+      text-align: left;
+      min-height: 72px;
+    }
+    .ok { color: #15803d; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    .badge {
+      display: inline-block;
+      background: #e8f1fc;
+      color: #1558b0;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
+  <div class="container">
+    <h1>مختبر DSP المعزول (BFSK مقابل Hybrid CSS)</h1>
 
-  <div class="card">
-    <h2>1. المُرسِل (افتح هذا القسم على الحاسوب)</h2>
-    <p class="info">كود التجربة (16 بت):</p>
-    <input id="code-input" value="1011001010110010" maxlength="16" />
-    <button class="gen" id="btn-random">توليد كود عشوائي جديد (16 بت)</button>
-    <div class="btn-row">
-      <button id="btn-tx-audible">بث مسموع (2000/2800)</button>
-      <button id="btn-tx-ultra">بث شبه فوق صوتي (18k/18.8k)</button>
-    </div>
-    <button class="stop" id="btn-stop-tx">إيقاف البث</button>
-    <p class="info" id="tx-status">الحالة: متوقف</p>
+    <!-- الإعدادات -->
+    <section class="card">
+      <h2>1. اختيار البروتوكول ونطاق التردد</h2>
+      <div class="row">
+        <label>البروتوكول:
+          <select id="protocolSelect">
+            <option value="hybrid_css" selected>Hybrid CSS (Chirp + Soft Golay + Combining)</option>
+            <option value="bfsk">BFSK الأساسي (Goertzel + CRC-8)</option>
+          </select>
+        </label>
+        <label>الوضع الصوتي:
+          <select id="modeSelect">
+            <option value="ultrasonic" selected>فوق صوتي (18–19.2 kHz)</option>
+            <option value="audible">مسموع للتجربة (2–3.2 kHz)</option>
+          </select>
+        </label>
+        <span id="cfgBadge" class="badge"></span>
+      </div>
+    </section>
+
+    <!-- الاختبار الذاتي الرقمي -->
+    <section class="card">
+      <h2>2. الاختبار المخبري الذاتي (بدون ميكروفون)</h2>
+      <div class="row">
+        <button id="selfTestBtn" class="btn-dark" type="button">تشغيل الفحص الرياضي والمحاكاة</button>
+      </div>
+      <div id="selfTestLog" class="log">اضغط للتحقق من d_min=8 وتصحيح 6 أخطاء متتالية ومحاكاة الصدى والضوضاء...</div>
+    </section>
+
+    <!-- المرسل (الحاسوب) -->
+    <section class="card">
+      <h2>3. المرسِل (على الحاسوب)</h2>
+      <div class="row">
+        <input id="codeInput" class="mono" type="text" maxlength="16" value="1010110011010010" style="width: 190px;">
+        <button id="randBtn" class="btn-light" type="button">كود عشوائي</button>
+        <label>المدة (ث): <input id="durInput" type="number" value="12" min="3" max="30" style="width: 72px;"></label>
+      </div>
+      <div class="row">
+        <button id="sendBtn" class="btn-primary" type="button">بدء البث</button>
+        <button id="stopBtn" class="btn-danger" type="button">إيقاف</button>
+        <span id="txStatus"></span>
+      </div>
+    </section>
+
+    <!-- المستقبل (الهاتف) -->
+    <section class="card">
+      <h2>4. المستقبِل (على الهاتف)</h2>
+      <div class="row">
+        <button id="rxBtn" class="btn-primary" type="button">التقاط وفك التشفير</button>
+        <span id="rxStatus"></span>
+      </div>
+      <div id="rxLog" class="log">جاهز للاستماع...</div>
+    </section>
   </div>
 
-  <div class="card">
-    <h2>2. المُستقبِل (افتح هذا القسم على الهاتف)</h2>
-    <p class="info">اضغط زر الاستقبال أثناء البث (يسجل 3.6 ثوانٍ ثم يستخرج الكود):</p>
-    <div class="btn-row">
-      <button id="btn-rx-audible">استقبال مسموع (3.6s)</button>
-      <button id="btn-rx-ultra">استقبال شبه فوق صوتي (3.6s)</button>
-    </div>
-    <div id="rx-result" class="result"></div>
-  </div>
-
-  <script src="./dsp.js?v=5"></script>
+  <script src="./dsp.js?v=7"></script>
   <script>
-    const codeInput = document.getElementById("code-input");
-    const txStatus = document.getElementById("tx-status");
-    const rxResult = document.getElementById("rx-result");
-    const btnRxAudible = document.getElementById("btn-rx-audible");
-    const btnRxUltra = document.getElementById("btn-rx-ultra");
+    const protocolSelect = document.getElementById("protocolSelect");
+    const modeSelect = document.getElementById("modeSelect");
+    const cfgBadge = document.getElementById("cfgBadge");
+    const selfTestBtn = document.getElementById("selfTestBtn");
+    const selfTestLog = document.getElementById("selfTestLog");
+    const codeInput = document.getElementById("codeInput");
+    const randBtn = document.getElementById("randBtn");
+    const durInput = document.getElementById("durInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const txStatus = document.getElementById("txStatus");
+    const rxBtn = document.getElementById("rxBtn");
+    const rxStatus = document.getElementById("rxStatus");
+    const rxLog = document.getElementById("rxLog");
 
-    document.getElementById("btn-random").onclick = () => {
-      let bits = "";
-      for (let i = 0; i < 16; i++) bits += Math.random() < 0.5 ? "0" : "1";
-      codeInput.value = bits;
-    };
+    function getOpts() {
+      return { protocol: protocolSelect.value, mode: modeSelect.value };
+    }
 
-    async function startTx(mode) {
-      unlockAudio();
+    function refreshBadge() {
+      const cfg = window.getAudioConfig(getOpts());
+      cfgBadge.textContent = `${cfg.f0}–${cfg.f1} Hz | تسجيل ${cfg.recordDurationSec}s`;
+    }
+
+    protocolSelect.addEventListener("change", refreshBadge);
+    modeSelect.addEventListener("change", refreshBadge);
+    refreshBadge();
+
+    selfTestBtn.addEventListener("click", () => {
+      const res = window.runHybridSelfTest();
+      const lines = res.report.map((r) => `[${r.pass ? "PASS" : "FAIL"}] ${r.name}\n   -> ${r.detail}`);
+      lines.push(res.allPassed ? "\nALL TESTS PASSED (جاهز للتجربة الصوتية)" : "\nSOME TESTS FAILED");
+      selfTestLog.textContent = lines.join("\n");
+    });
+
+    randBtn.addEventListener("click", () => {
+      let s = "";
+      for (let i = 0; i < 16; i++) s += Math.random() < 0.5 ? "0" : "1";
+      codeInput.value = s;
+    });
+
+    sendBtn.addEventListener("click", async () => {
+      window.unlockAudio();
       const code = codeInput.value.trim();
+      if (!/^[01]{16}$/.test(code)) {
+        txStatus.textContent = "أدخل 16 بتاً صحيحاً (0 و 1 فقط).";
+        return;
+      }
+      const dur = Number(durInput.value) || 12;
+      txStatus.textContent = `جاري البث (${protocolSelect.value})...`;
+      sendBtn.disabled = true;
       try {
-        const packetBits = buildPacket(code);
-        const cfg = getAudioConfig(mode);
-        txStatus.innerHTML =
-          `يبث الآن (${cfg.f0}/${cfg.f1} Hz) لمدة 12 ثانية.<br>الحزمة المرسلة (32 بت): <span class="mono">${packetBits}</span>`;
-        const res = await sendSound(code, 12, mode);
-        if (!res.stoppedEarly) {
-          txStatus.textContent = "الحالة: اكتمل البث (12 ثانية).";
-        }
-      } catch (err) {
-        txStatus.textContent = "خطأ: " + err.message;
+        const info = await window.sendSound(code, dur, getOpts());
+        txStatus.textContent = info.stoppedEarly
+          ? "تم الإيقاف يدوياً."
+          : `انتهى البث (${info.sampleRate} Hz).`;
+      } catch (e) {
+        txStatus.textContent = "خطأ: " + e.message;
+      } finally {
+        sendBtn.disabled = false;
       }
-    }
+    });
 
-    document.getElementById("btn-tx-audible").onclick = () => startTx("audible");
-    document.getElementById("btn-tx-ultra").onclick = () => startTx("ultrasonic");
-    document.getElementById("btn-stop-tx").onclick = () => {
-      stopSound();
-      txStatus.textContent = "الحالة: متوقف";
-    };
+    stopBtn.addEventListener("click", () => {
+      window.stopSound();
+    });
 
-    async function runRx(mode) {
-      unlockAudio();
-      btnRxAudible.disabled = true;
-      btnRxUltra.disabled = true;
-      rxResult.className = "result wait";
-      rxResult.textContent = "جاري الاستماع لمدة 3.6 ثوانٍ وفك التشفير...";
-
-      const tStart = performance.now();
-      const res = await receiveSound(mode);
-      const totalSec = ((performance.now() - tStart) / 1000).toFixed(2);
-
-      if (res.ok) {
-        rxResult.className = "result ok";
-        rxResult.innerHTML =
-          `<strong>نجح فك التشفير! (CRC-8 سليم 100%)</strong><br>` +
-          `الكود المستخرج: <span class="mono">${res.code}</span><br>` +
-          `قوة الإشارة (SNR): <strong>+${res.snrDb} dB</strong> | زمن الحساب: <strong>${res.decodeMs} ms</strong> | الزمن الكلي: <strong>${totalSec}s</strong>`;
-      } else {
-        rxResult.className = "result fail";
-        rxResult.textContent = `فشل الاستقبال: ${res.reason} (الزمن الكلي: ${totalSec}s)`;
+    rxBtn.addEventListener("click", async () => {
+      const opts = getOpts();
+      const cfg = window.getAudioConfig(opts);
+      rxBtn.disabled = true;
+      rxStatus.textContent = `جاري الاستماع (${cfg.recordDurationSec}s)...`;
+      try {
+        const res = await window.receiveSound(opts);
+        const expected = codeInput.value.trim();
+        const match = res.ok && res.code === expected;
+        rxStatus.innerHTML = res.ok
+          ? `<span class="ok">تم الفك (${res.decodeMs}ms)${match ? " — مطابق للكود" : ""}</span>`
+          : `<span class="fail">فشل الالتقاط</span>`;
+        rxLog.textContent = JSON.stringify(res, null, 2);
+      } catch (e) {
+        rxStatus.innerHTML = `<span class="fail">خطأ</span>`;
+        rxLog.textContent = e.message;
+      } finally {
+        rxBtn.disabled = false;
       }
-
-      btnRxAudible.disabled = false;
-      btnRxUltra.disabled = false;
-    }
-
-    btnRxAudible.onclick = () => runRx("audible");
-    btnRxUltra.onclick = () => runRx("ultrasonic");
+    });
   </script>
 </body>
 </html>
