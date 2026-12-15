@@ -26,6 +26,8 @@ SESSION_DURATION_SEC = 18
 BROADCAST_DURATION_SEC = 15
 MAX_FAILED_ATTEMPTS_PER_STUDENT = 3
 MAX_STUDENT_NAME_LENGTH = 60
+MAX_REQUEST_ID_LENGTH = 64
+MAX_STORED_SESSIONS = 20
 
 # Single Source of Truth لمعاملات الصوت لكل بروتوكول ووضع
 AUDIO_PROFILES: dict[str, dict[str, dict[str, float | int | str]]] = {
@@ -39,7 +41,7 @@ AUDIO_PROFILES: dict[str, dict[str, dict[str, float | int | str]]] = {
     },
 }
 
-# In-memory RAM storage only (سيتم استبدالها بقاعدة بيانات في المرحلة 2)
+# In-memory RAM storage only (مع تنظيف تلقائي لإبقاء آخر 20 جلسة فقط)
 sessions: dict[str, dict[str, Any]] = {}
 active_session_id: str | None = None
 
@@ -53,6 +55,7 @@ class VerifyAttendanceRequest(BaseModel):
     session_id: str
     student_name: str
     code: str
+    request_id: Optional[str] = None
     protocol: Optional[str] = None
     snr_db: Optional[float] = None
     sync_snr_db: Optional[float] = None
@@ -71,6 +74,29 @@ def _generate_session_id() -> str:
 
 def _generate_16bit_code() -> str:
     return "".join(secrets.choice("01") for _ in range(16))
+
+
+def _prune_old_sessions(now: float) -> None:
+    if len(sessions) <= MAX_STORED_SESSIONS:
+        return
+
+    # الأولوية لحذف الجلسات المنتهية الأقدم، دون المساس بالجلسة النشطة
+    expired_ids = [
+        sid
+        for sid, sess in sessions.items()
+        if sid != active_session_id and now > sess["expires_at"]
+    ]
+    for sid in expired_ids:
+        if len(sessions) <= MAX_STORED_SESSIONS:
+            break
+        sessions.pop(sid, None)
+
+    if len(sessions) > MAX_STORED_SESSIONS:
+        for sid in list(sessions.keys()):
+            if len(sessions) <= MAX_STORED_SESSIONS:
+                break
+            if sid != active_session_id:
+                sessions.pop(sid, None)
 
 
 @app.post("/api/session/start")
@@ -98,8 +124,10 @@ async def start_session(payload: Optional[StartSessionRequest] = Body(default=No
         "records": [],
         "attendee_keys": set(),
         "failed_attempts": {},
+        "accepted_requests": {},
     }
     active_session_id = session_id
+    _prune_old_sessions(now)
 
     return {
         "session_id": session_id,
@@ -118,6 +146,9 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
     session_id = payload.session_id.strip()
     student_name = payload.student_name.strip()
     submitted_code = payload.code.strip()
+    request_id = payload.request_id.strip() if payload.request_id else None
+    if request_id and len(request_id) > MAX_REQUEST_ID_LENGTH:
+        request_id = request_id[:MAX_REQUEST_ID_LENGTH]
 
     session = sessions.get(session_id)
     if session is None:
@@ -143,6 +174,14 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
             "elapsed_sec": elapsed_sec,
         }
 
+    student_key = student_name.casefold()
+
+    # معالجة إعادة الإرسال الآمنة (Idempotency): إذا قُبل نفس الطلب مسبقاً وضاع الرد نعيد رد القبول نفسه
+    if request_id and request_id in session["accepted_requests"]:
+        cached = session["accepted_requests"][request_id]
+        if cached["student_key"] == student_key:
+            return cached["response"]
+
     if now > session["expires_at"]:
         return {
             "accepted": False,
@@ -150,7 +189,6 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
             "elapsed_sec": elapsed_sec,
         }
 
-    student_key = student_name.casefold()
     failed_count = session["failed_attempts"].get(student_key, 0)
     if failed_count >= MAX_FAILED_ATTEMPTS_PER_STUDENT:
         return {
@@ -191,11 +229,18 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
         }
     )
 
-    return {
+    success_response = {
         "accepted": True,
         "message": f"حاضر — تم تسجيل {student_name} بنجاح.",
         "elapsed_sec": elapsed_sec,
     }
+    if request_id:
+        session["accepted_requests"][request_id] = {
+            "student_key": student_key,
+            "response": success_response,
+        }
+
+    return success_response
 
 
 @app.get("/api/session/active")

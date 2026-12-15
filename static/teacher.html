@@ -72,11 +72,31 @@
     }
     .card-header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 0.75rem;
       margin-bottom: 1rem;
     }
+    .card-header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
     .card-title { margin: 0; font-size: 1.125rem; font-weight: 700; color: #111827; }
+    .btn-secondary {
+      background: #f3f4f6;
+      color: #1f2937;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 0.35rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #e5e7eb; }
+    .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
     .session-controls {
       display: flex;
       flex-wrap: wrap;
@@ -221,7 +241,10 @@
     <section class="card">
       <div class="card-header">
         <h2 class="card-title">قائمة الحاضرين</h2>
-        <span id="attendeesCount" class="count-badge">0</span>
+        <div class="card-header-actions">
+          <button id="exportCsvBtn" class="btn-secondary" type="button" disabled>تصدير CSV</button>
+          <span id="attendeesCount" class="count-badge">0</span>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
@@ -248,6 +271,7 @@
   <script src="/dsp.js?v=8"></script>
   <script>
     const startBtn = document.getElementById("startBtn");
+    const exportCsvBtn = document.getElementById("exportCsvBtn");
     const protoToggleBtn = document.getElementById("protoToggleBtn");
     const protoLabelEl = document.getElementById("protoLabel");
     const modeToggleBtn = document.getElementById("modeToggleBtn");
@@ -261,6 +285,12 @@
 
     let countdownTimer = null;
     let pollTimer = null;
+    let currentSessionState = {
+      sessionId: null,
+      protocol: "hybrid_css",
+      mode: "ultrasonic",
+      records: []
+    };
 
     function readAudioMode() {
       return typeof window.getAudioMode === "function" ? window.getAudioMode() : "ultrasonic";
@@ -341,13 +371,80 @@
       return parts.length > 0 ? parts.join(" | ") : "--";
     }
 
+    function escapeCsvCell(value, neutralizeFormula = false) {
+      if (value === null || value === undefined) return "";
+      let str = String(value);
+      if (neutralizeFormula && /^[=+\-@\t\r]/.test(str)) {
+        str = "'" + str;
+      }
+      if (/[",\r\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    }
+
+    function exportSessionCsv() {
+      const rows = currentSessionState.records || [];
+      if (rows.length === 0) return;
+
+      const headers = [
+        "session_id",
+        "protocol",
+        "mode",
+        "student_name",
+        "elapsed_sec",
+        "snr_db",
+        "sync_snr_db",
+        "decode_ms",
+        "hard_errors",
+        "combined_used",
+        "sample_rate"
+      ];
+
+      const lines = [headers.join(",")];
+      for (const rec of rows) {
+        const line = [
+          escapeCsvCell(currentSessionState.sessionId || ""),
+          escapeCsvCell(rec.protocol || currentSessionState.protocol || ""),
+          escapeCsvCell(currentSessionState.mode || ""),
+          escapeCsvCell(rec.student_name, true),
+          escapeCsvCell(rec.elapsed_sec),
+          escapeCsvCell(rec.snr_db),
+          escapeCsvCell(rec.sync_snr_db),
+          escapeCsvCell(rec.decode_ms),
+          escapeCsvCell(rec.hard_errors),
+          escapeCsvCell(rec.combined_used),
+          escapeCsvCell(rec.sample_rate)
+        ];
+        lines.push(line.join(","));
+      }
+
+      const csvContent = "\uFEFF" + lines.join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const sid = currentSessionState.sessionId || "session";
+      const proto = currentSessionState.protocol || "hybrid_css";
+      const mode = currentSessionState.mode || "ultrasonic";
+      a.href = url;
+      a.download = `attendance_${sid}_${proto}_${mode}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    exportCsvBtn.addEventListener("click", exportSessionCsv);
+
     function renderAttendees(records, fallbackNames = []) {
       attendeesEl.innerHTML = "";
       const rows = (records && records.length > 0)
         ? records
         : fallbackNames.map((name) => ({ student_name: name, elapsed_sec: null, snr_db: null }));
 
+      currentSessionState.records = rows;
       attendeesCountEl.textContent = String(rows.length);
+      exportCsvBtn.disabled = rows.length === 0;
 
       if (rows.length === 0) {
         const emptyTr = document.createElement("tr");
@@ -405,6 +502,8 @@
         const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
+        if (data.protocol) currentSessionState.protocol = data.protocol;
+        if (data.mode) currentSessionState.mode = data.mode;
         renderAttendees(data.records || [], data.attendees || []);
         if (!data.active) {
           clearTimers();
@@ -426,6 +525,12 @@
       clearTimers();
       setControlsLocked(true);
       statusEl.textContent = "جاري إنشاء الجلسة...";
+      currentSessionState = {
+        sessionId: null,
+        protocol: readAudioProtocol(),
+        mode: readAudioMode(),
+        records: []
+      };
       renderAttendees([]);
 
       try {
@@ -442,6 +547,13 @@
         const data = await resp.json();
         const { session_id, code, duration_sec, broadcast_sec, mode, protocol, audio_params } = data;
         console.log("[Teacher] session_id:", session_id, "| protocol:", protocol, "| mode:", mode, "| code:", code);
+
+        currentSessionState = {
+          sessionId: session_id,
+          protocol,
+          mode,
+          records: []
+        };
 
         const totalSec = Number(duration_sec) || 18;
         const txDuration = Number(broadcast_sec) || 15;

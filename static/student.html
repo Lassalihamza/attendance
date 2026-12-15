@@ -189,6 +189,13 @@
     const statusHintEl = document.getElementById("statusHint");
     const resultEl = document.getElementById("result");
 
+    function generateRequestId() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+      }
+      return `req-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`;
+    }
+
     function readAudioMode() {
       return typeof window.getAudioMode === "function" ? window.getAudioMode() : "ultrasonic";
     }
@@ -379,6 +386,9 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
+          if (resp.status >= 500) {
+            throw new Error(`HTTP ${resp.status}`);
+          }
           return await resp.json();
         } catch (err) {
           lastErr = err;
@@ -418,7 +428,6 @@
       try {
         const manualSessionId = sessionIdInput.value.trim();
 
-        // تشغيل التسجيل الصوتي (5.4s) وجلب بيانات الجلسة بالتوازي لتوفير وقت الشبكة
         setListeningState(true);
         statusHintEl.textContent = `جاري الاستماع للصوت (${PARALLEL_CAPTURE_SEC} ثوانٍ)...`;
         const [sessionRes, captureRes] = await Promise.all([
@@ -463,13 +472,15 @@
         }
 
         const d = soundRes.diagnostics || {};
-        console.log("[Student] protocol:", soundRes.protocol, "| code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| diag:", d);
+        const requestId = generateRequestId();
+        console.log("[Student] req:", requestId, "| protocol:", soundRes.protocol, "| code:", soundRes.code, "| snrDb:", soundRes.snrDb);
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
 
         const data = await postVerifyWithRetry({
           session_id: sessionRes.sessionId,
           student_name: studentName,
           code: soundRes.code,
+          request_id: requestId,
           protocol: soundRes.protocol,
           snr_db: soundRes.snrDb,
           sync_snr_db: d.syncSnrDb ?? null,
