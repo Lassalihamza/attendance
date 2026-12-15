@@ -8,7 +8,7 @@
   "use strict";
 
   const DSP_CONFIG = {
-    DEFAULT_PROTOCOL: "bfsk", // يبقى bfsk افتراضياً حتى إثبات تفوق hybrid_css ميدانياً
+    DEFAULT_PROTOCOL: "hybrid_css", // يبقى bfsk افتراضياً حتى إثبات تفوق hybrid_css ميدانياً
     DEFAULT_MODE: "ultrasonic",
     PREAMBLE: "10110010",
     CODE_BITS: 16,

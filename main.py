@@ -22,14 +22,21 @@ async def disable_static_cache(request: Request, call_next):
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-SESSION_DURATION_SEC = 15
-BROADCAST_DURATION_SEC = 12
+SESSION_DURATION_SEC = 18
+BROADCAST_DURATION_SEC = 15
 MAX_FAILED_ATTEMPTS_PER_STUDENT = 3
 MAX_STUDENT_NAME_LENGTH = 60
-# Single Source of Truth لمعاملات الصوت لكل وضع
-AUDIO_PROFILES: dict[str, dict[str, float | int]] = {
-    "ultrasonic": {"f0": 18000, "f1": 18800, "bit_duration_sec": 0.05},
-    "audible": {"f0": 2000, "f1": 2800, "bit_duration_sec": 0.05},
+
+# Single Source of Truth لمعاملات الصوت لكل بروتوكول ووضع
+AUDIO_PROFILES: dict[str, dict[str, dict[str, float | int | str]]] = {
+    "hybrid_css": {
+        "ultrasonic": {"protocol": "hybrid_css", "f_low": 18000, "f_high": 19200},
+        "audible": {"protocol": "hybrid_css", "f_low": 2000, "f_high": 3200},
+    },
+    "bfsk": {
+        "ultrasonic": {"protocol": "bfsk", "f0": 18000, "f1": 18800, "bit_duration_sec": 0.05},
+        "audible": {"protocol": "bfsk", "f0": 2000, "f1": 2800, "bit_duration_sec": 0.05},
+    },
 }
 
 # In-memory RAM storage only (سيتم استبدالها بقاعدة بيانات في المرحلة 2)
@@ -39,14 +46,19 @@ active_session_id: str | None = None
 
 class StartSessionRequest(BaseModel):
     mode: Literal["audible", "ultrasonic"] = "ultrasonic"
+    protocol: Literal["hybrid_css", "bfsk"] = "hybrid_css"
 
 
 class VerifyAttendanceRequest(BaseModel):
     session_id: str
     student_name: str
     code: str
+    protocol: Optional[str] = None
     snr_db: Optional[float] = None
+    sync_snr_db: Optional[float] = None
     decode_ms: Optional[int] = None
+    hard_errors: Optional[int] = None
+    combined_used: Optional[bool] = None
     sample_rate: Optional[int] = None
 
 
@@ -69,12 +81,14 @@ async def start_session(payload: Optional[StartSessionRequest] = Body(default=No
     session_id = _generate_session_id()
     code = _generate_16bit_code()
     mode = payload.mode if payload is not None else "ultrasonic"
-    audio_params = AUDIO_PROFILES[mode]
+    protocol = payload.protocol if payload is not None else "hybrid_css"
+    audio_params = AUDIO_PROFILES[protocol][mode]
 
     sessions[session_id] = {
         "session_id": session_id,
         "code": code,
         "mode": mode,
+        "protocol": protocol,
         "audio_params": audio_params,
         "created_at": now,
         "expires_at": now + SESSION_DURATION_SEC,
@@ -91,6 +105,7 @@ async def start_session(payload: Optional[StartSessionRequest] = Body(default=No
         "session_id": session_id,
         "code": code,
         "mode": mode,
+        "protocol": protocol,
         "audio_params": audio_params,
         "duration_sec": SESSION_DURATION_SEC,
         "broadcast_sec": BROADCAST_DURATION_SEC,
@@ -120,12 +135,6 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
             "message": "يرجى إدخال اسم الطالب.",
             "elapsed_sec": elapsed_sec,
         }
-    if not student_name:
-        return {
-            "accepted": False,
-            "message": "يرجى إدخال اسم الطالب.",
-            "elapsed_sec": elapsed_sec,
-        }
 
     if len(student_name) > MAX_STUDENT_NAME_LENGTH:
         return {
@@ -133,10 +142,11 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
             "message": f"اسم الطالب طويل جداً (الحد الأقصى {MAX_STUDENT_NAME_LENGTH} حرفاً).",
             "elapsed_sec": elapsed_sec,
         }
+
     if now > session["expires_at"]:
         return {
             "accepted": False,
-            "message": "انتهت مهلة الجلسة (15 ثانية).",
+            "message": f"انتهت مهلة الجلسة ({session['duration_sec']} ثانية).",
             "elapsed_sec": elapsed_sec,
         }
 
@@ -171,8 +181,12 @@ async def verify_attendance(payload: VerifyAttendanceRequest) -> dict[str, Any]:
         {
             "student_name": student_name,
             "elapsed_sec": elapsed_sec,
+            "protocol": payload.protocol or session["protocol"],
             "snr_db": payload.snr_db,
+            "sync_snr_db": payload.sync_snr_db,
             "decode_ms": payload.decode_ms,
+            "hard_errors": payload.hard_errors,
+            "combined_used": payload.combined_used,
             "sample_rate": payload.sample_rate,
         }
     )
@@ -199,7 +213,9 @@ async def get_active_session() -> JSONResponse:
         content={
             "session_id": active_session_id,
             "mode": session["mode"],
+            "protocol": session["protocol"],
             "audio_params": session["audio_params"],
+            "duration_sec": session["duration_sec"],
             "remaining_sec": round(max(0.0, session["expires_at"] - now), 1),
         }
     )
@@ -218,7 +234,9 @@ async def get_session(session_id: str) -> JSONResponse:
         content={
             "active": active,
             "mode": session["mode"],
+            "protocol": session["protocol"],
             "audio_params": session["audio_params"],
+            "duration_sec": session["duration_sec"],
             "remaining_sec": round(max(0.0, session["expires_at"] - now), 1),
             "attendees": session["attendees"],
             "records": session["records"],

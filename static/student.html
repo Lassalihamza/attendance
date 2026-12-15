@@ -175,9 +175,11 @@
     <section id="result" class="result-card" aria-live="polite"></section>
   </div>
 
-  <script src="/dsp.js?v=6"></script>
+  <script src="/dsp.js?v=8"></script>
   <script>
     const MAX_NAME_LEN = 60;
+    const PARALLEL_CAPTURE_SEC = 5.4; // يغطي Hybrid CSS (5.4s) و BFSK (5.2s) معاً
+
     const studentNameInput = document.getElementById("studentName");
     const sessionIdInput = document.getElementById("sessionId");
     const submitBtn = document.getElementById("submitBtn");
@@ -192,14 +194,21 @@
     }
 
     function applyAudioMode(mode) {
-      if (typeof window.setAudioMode === "function") {
-        window.setAudioMode(mode);
-      }
+      if (typeof window.setAudioMode === "function") window.setAudioMode(mode);
+    }
+
+    function readAudioProtocol() {
+      return typeof window.getAudioProtocol === "function" ? window.getAudioProtocol() : "hybrid_css";
+    }
+
+    function applyAudioProtocol(protocol) {
+      if (typeof window.setAudioProtocol === "function") window.setAudioProtocol(protocol);
     }
 
     function updateModeUI() {
       const mode = readAudioMode();
-      modeLabelEl.textContent = mode === "audible" ? "مسموع" : "فوق صوتي";
+      const proto = readAudioProtocol() === "bfsk" ? "BFSK" : "CSS";
+      modeLabelEl.textContent = `${mode === "audible" ? "مسموع" : "فوق صوتي"} · ${proto}`;
       modeToggleBtn.textContent = "تبديل";
     }
 
@@ -229,7 +238,22 @@
       resultEl.innerHTML = "";
     }
 
-    function showAccepted(elapsedSec, snrDb) {
+    function formatDiagnostics(soundRes) {
+      if (!soundRes) return "";
+      const d = soundRes.diagnostics || {};
+      if (soundRes.protocol === "hybrid_css") {
+        const syncPart = d.syncSnrDb !== null && d.syncSnrDb !== undefined ? `${d.syncSnrDb}dB` : "--";
+        const errPart = d.hardErrors !== null && d.hardErrors !== undefined ? `${d.hardErrors}/48` : "--";
+        const combPart = d.combinedUsed ? " | comb:yes" : "";
+        const msPart = typeof soundRes.decodeMs === "number" ? ` | ${soundRes.decodeMs}ms` : "";
+        return `CSS | Sync: ${syncPart} | Err: ${errPart}${combPart}${msPart}`;
+      }
+      const snrPart = d.bestSnrDb !== null && d.bestSnrDb !== undefined ? ` | SNR: ${d.bestSnrDb}dB` : "";
+      const msPart = typeof soundRes.decodeMs === "number" ? ` | ${soundRes.decodeMs}ms` : "";
+      return `BFSK | Preamble: ${d.preambleHits ?? 0} | CRC: ${d.crcHits ?? 0}${snrPart}${msPart}`;
+    }
+
+    function showAccepted(elapsedSec, snrDb, diagText = "") {
       resultEl.className = "result-card accepted";
       resultEl.innerHTML = "";
 
@@ -257,6 +281,13 @@
       resultEl.appendChild(svg);
       resultEl.appendChild(title);
       resultEl.appendChild(subtitle);
+
+      if (diagText) {
+        const diag = document.createElement("p");
+        diag.className = "result-diag";
+        diag.textContent = diagText;
+        resultEl.appendChild(diag);
+      }
     }
 
     function showRejected(reason, diagText = "") {
@@ -311,7 +342,9 @@
             ok: true,
             sessionId: data.session_id,
             mode: data.mode,
-            audioParams: data.audio_params || null
+            protocol: data.protocol || "hybrid_css",
+            audioParams: data.audio_params || null,
+            durationSec: data.duration_sec || 18
           };
         }
 
@@ -320,14 +353,17 @@
           return { ok: false, reason: "رقم الجلسة غير موجود." };
         }
         const data = await resp.json();
+        const durSec = data.duration_sec || 18;
         if (!data.active) {
-          return { ok: false, reason: "انتهت مهلة الجلسة (15 ثانية)." };
+          return { ok: false, reason: `انتهت مهلة الجلسة (${durSec} ثانية).` };
         }
         return {
           ok: true,
           sessionId: manualSessionId,
           mode: data.mode,
-          audioParams: data.audio_params || null
+          protocol: data.protocol || "hybrid_css",
+          audioParams: data.audio_params || null,
+          durationSec: durSec
         };
       } catch (_) {
         return { ok: false, reason: "تعذر الاتصال بالخادم (تحقق من الشبكة)." };
@@ -382,12 +418,12 @@
       try {
         const manualSessionId = sessionIdInput.value.trim();
 
-        // تشغيل التسجيل الصوتي وجلب بيانات الجلسة بالتوازي لتوفير وقت الشبكة
+        // تشغيل التسجيل الصوتي (5.4s) وجلب بيانات الجلسة بالتوازي لتوفير وقت الشبكة
         setListeningState(true);
-        statusHintEl.textContent = "جاري الاستماع للصوت (5.2 ثوانٍ)...";
+        statusHintEl.textContent = `جاري الاستماع للصوت (${PARALLEL_CAPTURE_SEC} ثوانٍ)...`;
         const [sessionRes, captureRes] = await Promise.all([
           fetchSessionInfo(manualSessionId),
-          captureAudio()
+          captureAudio(PARALLEL_CAPTURE_SEC)
         ]);
         setListeningState(false);
 
@@ -399,8 +435,11 @@
 
         if (sessionRes.mode === "audible" || sessionRes.mode === "ultrasonic") {
           applyAudioMode(sessionRes.mode);
-          updateModeUI();
         }
+        if (sessionRes.protocol === "hybrid_css" || sessionRes.protocol === "bfsk") {
+          applyAudioProtocol(sessionRes.protocol);
+        }
+        updateModeUI();
 
         if (!captureRes.ok) {
           statusHintEl.textContent = "";
@@ -409,36 +448,42 @@
         }
 
         const soundRes = decodeCapturedAudio(captureRes.samples, captureRes.sampleRate, {
+          protocol: sessionRes.protocol,
           mode: readAudioMode(),
           ...(sessionRes.audioParams || {})
         });
 
+        const diagText = formatDiagnostics(soundRes);
+
         if (!soundRes || !soundRes.ok) {
           console.warn("[Student] فشل فك التشفير:", soundRes);
           statusHintEl.textContent = "";
-          const d = (soundRes && soundRes.diagnostics) || {};
-          const diagText = `Preamble: ${d.preambleHits ?? 0} | CRC: ${d.crcHits ?? 0}${d.bestSnrDb !== null && d.bestSnrDb !== undefined ? ` | SNR: ${d.bestSnrDb}dB` : ""}`;
           showRejected((soundRes && soundRes.reason) ? soundRes.reason : "لم يتم التقاط إشارة واضحة.", diagText);
           return;
         }
 
-        console.log("[Student] code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| diag:", soundRes.diagnostics);
+        const d = soundRes.diagnostics || {};
+        console.log("[Student] protocol:", soundRes.protocol, "| code:", soundRes.code, "| snrDb:", soundRes.snrDb, "| diag:", d);
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
 
         const data = await postVerifyWithRetry({
           session_id: sessionRes.sessionId,
           student_name: studentName,
           code: soundRes.code,
+          protocol: soundRes.protocol,
           snr_db: soundRes.snrDb,
+          sync_snr_db: d.syncSnrDb ?? null,
           decode_ms: soundRes.decodeMs,
+          hard_errors: d.hardErrors ?? null,
+          combined_used: typeof d.combinedUsed === "boolean" ? d.combinedUsed : null,
           sample_rate: soundRes.sampleRate
         });
 
         statusHintEl.textContent = "";
         if (data.accepted) {
-          showAccepted(data.elapsed_sec, soundRes.snrDb);
+          showAccepted(data.elapsed_sec, soundRes.snrDb, diagText);
         } else {
-          showRejected(data.message || "تم رفض تسجيل الحضور.");
+          showRejected(data.message || "تم رفض تسجيل الحضور.", diagText);
         }
       } catch (err) {
         console.error("Attendance error:", err);
