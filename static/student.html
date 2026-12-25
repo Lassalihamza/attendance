@@ -1,4 +1,3 @@
-<!-- Owner: backend member -->
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -74,8 +73,6 @@
       outline: none;
     }
     input[type="text"]:focus { border-color: #1a6ed8; background: #ffffff; }
-    .manual-session { margin-bottom: 1rem; font-size: 0.85rem; color: #6b7280; }
-    .manual-session summary { cursor: pointer; user-select: none; margin-bottom: 0.5rem; }
     .btn-primary {
       width: 100%;
       display: inline-flex;
@@ -151,14 +148,9 @@
       <h2 class="card-title">التسجيل الصوتي</h2>
 
       <div class="field">
-        <label for="studentName">الاسم الكامل</label>
-        <input id="studentName" type="text" maxlength="60" placeholder="أدخل اسمك الكامل" autocomplete="name">
+        <label for="externalId">رقم التسجيل</label>
+        <input id="externalId" type="text" maxlength="64" placeholder="أدخل رقم تسجيلك" autocomplete="off" dir="ltr">
       </div>
-
-      <details class="manual-session">
-        <summary>رقم الجلسة (يُجلب تلقائياً)</summary>
-        <input id="sessionId" type="text" maxlength="16" placeholder="اتركه فارغاً للجلب التلقائي">
-      </details>
 
       <button id="submitBtn" class="btn-primary" type="button">
         <svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -177,11 +169,9 @@
 
   <script src="/dsp.js?v=8"></script>
   <script>
-    const MAX_NAME_LEN = 60;
     const PARALLEL_CAPTURE_SEC = 5.4; // يغطي Hybrid CSS (5.4s) و BFSK (5.2s) معاً
 
-    const studentNameInput = document.getElementById("studentName");
-    const sessionIdInput = document.getElementById("sessionId");
+    const externalIdInput = document.getElementById("externalId");
     const submitBtn = document.getElementById("submitBtn");
     const submitBtnText = document.getElementById("submitBtnText");
     const modeToggleBtn = document.getElementById("modeToggleBtn");
@@ -194,6 +184,18 @@
         return window.crypto.randomUUID();
       }
       return `req-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`;
+    }
+
+    // One random id per browser; the security layer may use it later.
+    let memoryToken = null;
+    function getDeviceToken() {
+      try {
+        const saved = localStorage.getItem("device_token");
+        if (saved) return saved;
+      } catch (_) {}
+      memoryToken = memoryToken || generateRequestId();
+      try { localStorage.setItem("device_token", memoryToken); } catch (_) {}
+      return memoryToken;
     }
 
     function readAudioMode() {
@@ -227,17 +229,9 @@
 
     updateModeUI();
 
-    document.addEventListener("DOMContentLoaded", () => {
-      try {
-        const savedName = localStorage.getItem("student_name");
-        if (savedName) studentNameInput.value = savedName.slice(0, MAX_NAME_LEN);
-      } catch (_) {}
-    });
-
-    studentNameInput.addEventListener("input", () => {
-      try {
-        localStorage.setItem("student_name", studentNameInput.value.trim().slice(0, MAX_NAME_LEN));
-      } catch (_) {}
+    try { externalIdInput.value = localStorage.getItem("external_id") || ""; } catch (_) {}
+    externalIdInput.addEventListener("input", () => {
+      try { localStorage.setItem("external_id", externalIdInput.value.trim()); } catch (_) {}
     });
 
     function hideResult() {
@@ -337,40 +331,17 @@
       submitBtnText.textContent = listening ? "جاري الاستماع للصوت..." : "تسجيل الحضور";
     }
 
-    async function fetchSessionInfo(manualSessionId) {
+    async function fetchSession() {
       try {
-        if (!manualSessionId) {
-          const resp = await fetch("/api/session/active", { cache: "no-store" });
-          if (!resp.ok) {
-            return { ok: false, reason: "لا توجد جلسة حضور نشطة حالياً." };
-          }
-          const data = await resp.json();
-          return {
-            ok: true,
-            sessionId: data.session_id,
-            mode: data.mode,
-            protocol: data.protocol || "hybrid_css",
-            audioParams: data.audio_params || null,
-            durationSec: data.duration_sec || 18
-          };
-        }
-
-        const resp = await fetch(`/api/session/${encodeURIComponent(manualSessionId)}`, { cache: "no-store" });
-        if (!resp.ok) {
-          return { ok: false, reason: "رقم الجلسة غير موجود." };
-        }
+        const resp = await fetch("/api/session/active", { cache: "no-store" });
         const data = await resp.json();
-        const durSec = data.duration_sec || 18;
-        if (!data.active) {
-          return { ok: false, reason: `انتهت مهلة الجلسة (${durSec} ثانية).` };
-        }
+        if (!resp.ok) return { ok: false, reason: data.detail || "لا توجد جلسة حضور نشطة حالياً." };
         return {
           ok: true,
-          sessionId: manualSessionId,
-          mode: data.mode,
-          protocol: data.protocol || "hybrid_css",
-          audioParams: data.audio_params || null,
-          durationSec: durSec
+          sessionId: data.session_id,
+          mode: data.audio_mode,
+          protocol: data.engine_mode,
+          audioParams: data.audio_params
         };
       } catch (_) {
         return { ok: false, reason: "تعذر الاتصال بالخادم (تحقق من الشبكة)." };
@@ -404,34 +375,22 @@
     submitBtn.addEventListener("click", async () => {
       if (typeof window.unlockAudio === "function") window.unlockAudio();
 
-      const studentName = studentNameInput.value.trim();
-      if (!studentName) {
+      const externalId = externalIdInput.value.trim();
+      if (!externalId) {
         statusHintEl.textContent = "";
-        showRejected("يرجى إدخال الاسم الكامل أولاً.");
-        studentNameInput.focus();
+        showRejected("يرجى إدخال رقم التسجيل أولاً.");
+        externalIdInput.focus();
         return;
       }
-      if (studentName.length > MAX_NAME_LEN) {
-        statusHintEl.textContent = "";
-        showRejected(`الاسم طويل جداً (الحد الأقصى ${MAX_NAME_LEN} حرفاً).`);
-        studentNameInput.focus();
-        return;
-      }
-
-      try {
-        localStorage.setItem("student_name", studentName);
-      } catch (_) {}
 
       hideResult();
       submitBtn.disabled = true;
 
       try {
-        const manualSessionId = sessionIdInput.value.trim();
-
         setListeningState(true);
         statusHintEl.textContent = `جاري الاستماع للصوت (${PARALLEL_CAPTURE_SEC} ثوانٍ)...`;
         const [sessionRes, captureRes] = await Promise.all([
-          fetchSessionInfo(manualSessionId),
+          fetchSession(),
           captureAudio(PARALLEL_CAPTURE_SEC)
         ]);
         setListeningState(false);
@@ -473,12 +432,12 @@
 
         const d = soundRes.diagnostics || {};
         const requestId = generateRequestId();
-        console.log("[Student] req:", requestId, "| protocol:", soundRes.protocol, "| code:", soundRes.code, "| snrDb:", soundRes.snrDb);
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
 
         const data = await postVerifyWithRetry({
           session_id: sessionRes.sessionId,
-          student_name: studentName,
+          external_id: externalId,
+          device_token: getDeviceToken(),
           code: soundRes.code,
           request_id: requestId,
           protocol: soundRes.protocol,
@@ -494,7 +453,7 @@
         if (data.accepted) {
           showAccepted(data.elapsed_sec, soundRes.snrDb, diagText);
         } else {
-          showRejected(data.message || "تم رفض تسجيل الحضور.", diagText);
+          showRejected(data.message || data.detail || "تم رفض تسجيل الحضور.", diagText);
         }
       } catch (err) {
         console.error("Attendance error:", err);

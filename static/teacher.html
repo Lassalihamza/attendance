@@ -1,603 +1,333 @@
-<!-- Owner: backend member -->
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="data:,">
-  <title>نظام التحقق من الحضور بالصوت - الأستاذ</title>
+  <title>الحضور بالصوت - الأستاذ</title>
   <style>
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 1.5rem 1rem 3rem;
-      background: #f3f5f8;
-      color: #1f2937;
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-      line-height: 1.6;
-    }
-    .container { max-width: 920px; margin: 0 auto; }
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      margin-bottom: 1.5rem;
-    }
-    .topbar h1 { margin: 0; font-size: 1.5rem; font-weight: 700; color: #111827; }
-    .pills-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    .mode-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: #e8f1fc;
-      color: #1558b0;
-      padding: 0.35rem 0.75rem;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-    .mode-pill.proto {
-      background: #eef2ff;
-      color: #3730a3;
-    }
-    .mode-switch-btn {
-      background: #ffffff;
-      color: #1a6ed8;
-      border: 1px solid #bfd7fa;
-      border-radius: 999px;
-      padding: 0.18rem 0.6rem;
-      font-size: 0.78rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .mode-pill.proto .mode-switch-btn {
-      color: #3730a3;
-      border-color: #c7d2fe;
-    }
-    .mode-switch-btn:hover:not(:disabled) { background: #f5f9ff; }
-    .mode-switch-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .card {
-      background: #ffffff;
-      border-radius: 16px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-      padding: 1.5rem;
-      margin-bottom: 1.25rem;
-    }
-    .card-header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      margin-bottom: 1rem;
-    }
-    .card-header-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.55rem;
-    }
-    .card-title { margin: 0; font-size: 1.125rem; font-weight: 700; color: #111827; }
-    .btn-secondary {
-      background: #f3f4f6;
-      color: #1f2937;
-      border: 1px solid #d1d5db;
-      border-radius: 10px;
-      padding: 0.35rem 0.85rem;
-      font-family: inherit;
-      font-size: 0.84rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .btn-secondary:hover:not(:disabled) { background: #e5e7eb; }
-    .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
-    .session-controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1.25rem;
-    }
-    .btn-primary {
-      background: #1a6ed8;
-      color: #ffffff;
-      border: none;
-      border-radius: 12px;
-      padding: 0.9rem 2rem;
-      font-size: 1.05rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .btn-primary:hover:not(:disabled) { background: #155bc0; }
-    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-    .timer-area { display: flex; align-items: center; gap: 1rem; }
-    .countdown-box {
-      display: flex;
-      align-items: baseline;
-      gap: 0.4rem;
-      background: #f3f5f8;
-      padding: 0.55rem 1rem;
-      border-radius: 12px;
-    }
-    .countdown-value {
-      font-size: 1.75rem;
-      font-weight: 800;
-      color: #1a6ed8;
-      font-variant-numeric: tabular-nums;
-      min-width: 3.2rem;
-      text-align: center;
-    }
-    .soundwave { display: none; align-items: center; gap: 4px; height: 32px; }
-    .soundwave.active { display: inline-flex; }
-    .soundwave span {
-      display: block;
-      width: 4px;
-      height: 10px;
-      background: #1a6ed8;
-      border-radius: 999px;
-      animation: wave 0.9s ease-in-out infinite;
-    }
-    .soundwave span:nth-child(2) { animation-delay: 0.15s; }
-    .soundwave span:nth-child(3) { animation-delay: 0.3s; }
-    .soundwave span:nth-child(4) { animation-delay: 0.45s; }
-    .soundwave span:nth-child(5) { animation-delay: 0.6s; }
-    @keyframes wave {
-      0%, 100% { height: 8px; opacity: 0.55; }
-      50% { height: 28px; opacity: 1; }
-    }
-    .session-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-top: 1rem;
-      padding-top: 0.85rem;
-      border-top: 1px solid #eef1f5;
-      font-size: 0.9rem;
-      color: #4b5563;
-    }
-    .count-badge {
-      background: #e8f1fc;
-      color: #1a6ed8;
-      padding: 0.2rem 0.65rem;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 700;
-    }
+    body { margin: 0; padding: 1.25rem 1rem 3rem; background: #f3f5f8; color: #1f2937;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height: 1.6; }
+    .container { max-width: 860px; margin: 0 auto; }
+    h1 { margin: 0 0 1rem; font-size: 1.45rem; }
+    h2 { margin: 0 0 .75rem; font-size: 1.08rem; }
+    .card { background: #fff; border-radius: 16px; box-shadow: 0 4px 16px rgba(0,0,0,.05);
+      padding: 1.25rem; margin-bottom: 1rem; }
+    .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .75rem; }
+    input, textarea { width: 100%; padding: .65rem .8rem; border: 1px solid #d1d5db;
+      border-radius: 10px; font-family: inherit; font-size: .95rem; background: #f9fafb; }
+    #key { max-width: 240px; direction: ltr; }
+    textarea { min-height: 160px; margin: .6rem 0; }
+    summary { cursor: pointer; font-weight: 700; }
+    button { border: 1px solid #d1d5db; border-radius: 10px; padding: .6rem 1.1rem; cursor: pointer;
+      font-family: inherit; font-weight: 700; background: #f3f4f6; color: #1f2937; }
+    button.primary { background: #1a6ed8; border-color: #1a6ed8; color: #fff; }
+    button.danger { background: #c5221f; border-color: #c5221f; color: #fff; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    #countdown { font-size: 1.7rem; font-weight: 800; color: #1a6ed8; font-variant-numeric: tabular-nums; }
+    #status { color: #4b5563; min-height: 1.5rem; }
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td {
-      text-align: right;
-      padding: 0.72rem 0.55rem;
-      border-bottom: 1px solid #eef1f5;
-      font-size: 0.92rem;
-    }
-    th { color: #6b7280; font-weight: 600; font-size: 0.84rem; white-space: nowrap; }
-    tbody tr:last-child td { border-bottom: none; }
-    .mono { font-family: monospace; direction: ltr; unicode-bidi: isolate; font-size: 0.84rem; }
-    .proto-badge {
-      display: inline-block;
-      background: #eef2ff;
-      color: #3730a3;
-      padding: 0.15rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.76rem;
-      font-weight: 700;
-    }
-    .status-badge {
-      display: inline-block;
-      background: #e6f4ea;
-      color: #137333;
-      padding: 0.2rem 0.7rem;
-      border-radius: 999px;
-      font-size: 0.84rem;
-      font-weight: 700;
-    }
-    .empty-row td { text-align: center; color: #9ca3af; padding: 1.5rem 0.5rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { text-align: right; padding: .55rem .45rem; border-bottom: 1px solid #eef1f5; }
+    th { color: #6b7280; }
+    .ltr { direction: ltr; unicode-bidi: isolate; font-family: monospace; }
+    ul { columns: 2 220px; margin: 0; padding: 0; list-style: none; }
   </style>
 </head>
 <body>
   <div class="container">
-    <header class="topbar">
-      <h1>نظام التحقق من الحضور بالصوت</h1>
-      <div class="pills-group">
-        <div class="mode-pill proto">
-          <span id="protoLabel"></span>
-          <button id="protoToggleBtn" class="mode-switch-btn" type="button"></button>
-        </div>
-        <div class="mode-pill">
-          <span id="modeLabel"></span>
-          <button id="modeToggleBtn" class="mode-switch-btn" type="button"></button>
-        </div>
-      </div>
-    </header>
+    <h1>التحقق من الحضور بالصوت</h1>
 
     <section class="card">
-      <div class="card-header">
-        <h2 class="card-title">التحكم في الجلسة</h2>
+      <div class="row">
+        <label for="key">مفتاح الأستاذ</label>
+        <input id="key" type="password" autocomplete="off">
+        <button id="connectBtn" type="button">دخول</button>
       </div>
-      <div class="session-controls">
-        <button id="startBtn" class="btn-primary" type="button">ابدأ الجلسة</button>
-        <div class="timer-area">
-          <div id="soundwave" class="soundwave" aria-hidden="true">
-            <span></span><span></span><span></span><span></span><span></span>
-          </div>
-          <div class="countdown-box">
-            <span id="countdown" class="countdown-value">--</span>
-          </div>
-        </div>
+      <div class="row">
+        <button id="protoBtn" type="button"></button>
+        <button id="modeBtn" type="button"></button>
       </div>
-      <div class="session-meta">
-        <div><strong>رقم الجلسة:</strong> <span id="sessionId">--</span></div>
-        <div id="status">جاهز لبدء جلسة جديدة (البث 15ث / المهلة 18ث).</div>
+      <div class="row">
+        <button id="startBtn" class="primary" type="button">ابدأ الجلسة</button>
+        <button id="stopBtn" class="danger" type="button" disabled>إيقاف الجلسة</button>
+        <button id="resumeBtn" type="button" hidden>استئناف البث</button>
+        <span>يتغير الرمز بعد <span id="countdown">--</span></span>
+      </div>
+      <div id="status" aria-live="polite">أدخل المفتاح ثم ابدأ الجلسة.</div>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>قائمة الطلاب</summary>
+        <textarea id="roster" placeholder="سطر لكل طالب: رقم التسجيل، الاسم"></textarea>
+        <button id="saveRosterBtn" type="button">حفظ القائمة (تستبدل القديمة)</button>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>الحاضرون (<span id="presentCount">0</span>)</h2>
+        <button id="csvBtn" type="button" disabled>تصدير CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>الرقم</th><th>الاسم</th><th>بعد البدء</th><th>البروتوكول</th><th>SNR</th><th>الفك / الأخطاء</th></tr></thead>
+          <tbody id="present"></tbody>
+        </table>
       </div>
     </section>
 
     <section class="card">
-      <div class="card-header">
-        <h2 class="card-title">قائمة الحاضرين</h2>
-        <div class="card-header-actions">
-          <button id="exportCsvBtn" class="btn-secondary" type="button" disabled>تصدير CSV</button>
-          <span id="attendeesCount" class="count-badge">0</span>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>الطالب</th>
-              <th>البروتوكول</th>
-              <th>زمن التحقق</th>
-              <th>جودة الإشارة (SNR)</th>
-              <th>الفك / التصحيح</th>
-              <th>الحالة</th>
-            </tr>
-          </thead>
-          <tbody id="attendees">
-            <tr class="empty-row">
-              <td colspan="6">لا يوجد طلاب مسجلون بعد.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <h2>الغائبون (<span id="absentCount">0</span>)</h2>
+      <ul id="absent"></ul>
     </section>
   </div>
 
   <script src="/dsp.js?v=8"></script>
   <script>
-    const startBtn = document.getElementById("startBtn");
-    const exportCsvBtn = document.getElementById("exportCsvBtn");
-    const protoToggleBtn = document.getElementById("protoToggleBtn");
-    const protoLabelEl = document.getElementById("protoLabel");
-    const modeToggleBtn = document.getElementById("modeToggleBtn");
-    const modeLabelEl = document.getElementById("modeLabel");
-    const sessionIdEl = document.getElementById("sessionId");
-    const countdownEl = document.getElementById("countdown");
-    const soundwaveEl = document.getElementById("soundwave");
-    const statusEl = document.getElementById("status");
-    const attendeesEl = document.getElementById("attendees");
-    const attendeesCountEl = document.getElementById("attendeesCount");
+    const $ = (id) => document.getElementById(id);
+    let state = null;        // last /api/session/teacher response
+    let viewId = null;       // session to keep showing after stop
+    let broadcasting = false;
+    let playingCode = null;
+    let pollTimer = null, edgeTimer = null, seq = 0, rosterDirty = false;
 
-    let countdownTimer = null;
-    let pollTimer = null;
-    let currentSessionState = {
-      sessionId: null,
-      protocol: "hybrid_css",
-      mode: "ultrasonic",
-      records: []
-    };
-
-    function readAudioMode() {
-      return typeof window.getAudioMode === "function" ? window.getAudioMode() : "ultrasonic";
-    }
-
-    function applyAudioMode(mode) {
-      if (typeof window.setAudioMode === "function") window.setAudioMode(mode);
-    }
-
-    function readAudioProtocol() {
-      return typeof window.getAudioProtocol === "function" ? window.getAudioProtocol() : "hybrid_css";
-    }
-
-    function applyAudioProtocol(protocol) {
-      if (typeof window.setAudioProtocol === "function") window.setAudioProtocol(protocol);
-    }
-
-    function setControlsLocked(locked) {
-      startBtn.disabled = locked;
-      protoToggleBtn.disabled = locked;
-      modeToggleBtn.disabled = locked;
-    }
-
-    function updateControlsUI() {
-      const cfg = typeof window.getAudioConfig === "function"
-        ? window.getAudioConfig()
-        : { protocol: "hybrid_css", mode: "ultrasonic", f0: 18000, f1: 19200 };
-
-      if (cfg.protocol === "hybrid_css") {
-        protoLabelEl.textContent = "المحرك: Hybrid CSS";
-        protoToggleBtn.textContent = "تبديل لـ BFSK";
-      } else {
-        protoLabelEl.textContent = "المحرك: BFSK";
-        protoToggleBtn.textContent = "تبديل لـ Hybrid CSS";
-      }
-
-      const rangeText = cfg.protocol === "hybrid_css"
-        ? `${cfg.f0}–${cfg.f1} Hz`
-        : `${cfg.f0}/${cfg.f1} Hz`;
-
-      if (cfg.mode === "audible") {
-        modeLabelEl.textContent = `مسموع (${rangeText})`;
-        modeToggleBtn.textContent = "تبديل لفوق الصوتي";
-      } else {
-        modeLabelEl.textContent = `فوق صوتي (${rangeText})`;
-        modeToggleBtn.textContent = "تبديل للمسموع";
-      }
-    }
-
-    protoToggleBtn.addEventListener("click", () => {
-      const next = readAudioProtocol() === "hybrid_css" ? "bfsk" : "hybrid_css";
-      applyAudioProtocol(next);
-      updateControlsUI();
-    });
-
-    modeToggleBtn.addEventListener("click", () => {
-      const next = readAudioMode() === "audible" ? "ultrasonic" : "audible";
-      applyAudioMode(next);
-      updateControlsUI();
-    });
-
-    updateControlsUI();
-
-    function clearTimers() {
-      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
-      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    }
-
-    function setBroadcasting(active) {
-      soundwaveEl.classList.toggle("active", active);
-    }
-
-    function formatMetrics(rec) {
-      const parts = [];
-      if (typeof rec.decode_ms === "number") parts.push(`${rec.decode_ms}ms`);
-      if (typeof rec.hard_errors === "number") parts.push(`err:${rec.hard_errors}`);
-      if (rec.combined_used === true) parts.push("comb");
-      return parts.length > 0 ? parts.join(" | ") : "--";
-    }
-
-    function escapeCsvCell(value, neutralizeFormula = false) {
-      if (value === null || value === undefined) return "";
-      let str = String(value);
-      if (neutralizeFormula && /^[=+\-@\t\r]/.test(str)) {
-        str = "'" + str;
-      }
-      if (/[",\r\n]/.test(str)) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    }
-
-    function exportSessionCsv() {
-      const rows = currentSessionState.records || [];
-      if (rows.length === 0) return;
-
-      const headers = [
-        "session_id",
-        "protocol",
-        "mode",
-        "student_name",
-        "elapsed_sec",
-        "snr_db",
-        "sync_snr_db",
-        "decode_ms",
-        "hard_errors",
-        "combined_used",
-        "sample_rate"
-      ];
-
-      const lines = [headers.join(",")];
-      for (const rec of rows) {
-        const line = [
-          escapeCsvCell(currentSessionState.sessionId || ""),
-          escapeCsvCell(rec.protocol || currentSessionState.protocol || ""),
-          escapeCsvCell(currentSessionState.mode || ""),
-          escapeCsvCell(rec.student_name, true),
-          escapeCsvCell(rec.elapsed_sec),
-          escapeCsvCell(rec.snr_db),
-          escapeCsvCell(rec.sync_snr_db),
-          escapeCsvCell(rec.decode_ms),
-          escapeCsvCell(rec.hard_errors),
-          escapeCsvCell(rec.combined_used),
-          escapeCsvCell(rec.sample_rate)
-        ];
-        lines.push(line.join(","));
-      }
-
-      const csvContent = "\uFEFF" + lines.join("\r\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const sid = currentSessionState.sessionId || "session";
-      const proto = currentSessionState.protocol || "hybrid_css";
-      const mode = currentSessionState.mode || "ultrasonic";
-      a.href = url;
-      a.download = `attendance_${sid}_${proto}_${mode}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
-    exportCsvBtn.addEventListener("click", exportSessionCsv);
-
-    function renderAttendees(records, fallbackNames = []) {
-      attendeesEl.innerHTML = "";
-      const rows = (records && records.length > 0)
-        ? records
-        : fallbackNames.map((name) => ({ student_name: name, elapsed_sec: null, snr_db: null }));
-
-      currentSessionState.records = rows;
-      attendeesCountEl.textContent = String(rows.length);
-      exportCsvBtn.disabled = rows.length === 0;
-
-      if (rows.length === 0) {
-        const emptyTr = document.createElement("tr");
-        emptyTr.className = "empty-row";
-        const emptyTd = document.createElement("td");
-        emptyTd.colSpan = 6;
-        emptyTd.textContent = "لا يوجد طلاب مسجلون بعد.";
-        emptyTr.appendChild(emptyTd);
-        attendeesEl.appendChild(emptyTr);
-        return;
-      }
-
-      for (const rec of rows) {
-        const tr = document.createElement("tr");
-
-        const tdName = document.createElement("td");
-        tdName.textContent = rec.student_name;
-
-        const tdProto = document.createElement("td");
-        const protoBadge = document.createElement("span");
-        protoBadge.className = "proto-badge";
-        protoBadge.textContent = rec.protocol === "bfsk" ? "BFSK" : "CSS";
-        tdProto.appendChild(protoBadge);
-
-        const tdTime = document.createElement("td");
-        tdTime.className = "mono";
-        tdTime.textContent = typeof rec.elapsed_sec === "number" ? `${rec.elapsed_sec}s` : "--";
-
-        const tdSnr = document.createElement("td");
-        tdSnr.className = "mono";
-        tdSnr.textContent = typeof rec.snr_db === "number" ? `+${rec.snr_db} dB` : "--";
-
-        const tdMetrics = document.createElement("td");
-        tdMetrics.className = "mono";
-        tdMetrics.textContent = formatMetrics(rec);
-
-        const tdStatus = document.createElement("td");
-        const badge = document.createElement("span");
-        badge.className = "status-badge";
-        badge.textContent = "حاضر";
-        tdStatus.appendChild(badge);
-
-        tr.appendChild(tdName);
-        tr.appendChild(tdProto);
-        tr.appendChild(tdTime);
-        tr.appendChild(tdSnr);
-        tr.appendChild(tdMetrics);
-        tr.appendChild(tdStatus);
-        attendeesEl.appendChild(tr);
-      }
-    }
-
-    async function fetchAttendees(sessionId) {
+    function store(key, value) {
       try {
-        const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (data.protocol) currentSessionState.protocol = data.protocol;
-        if (data.mode) currentSessionState.mode = data.mode;
-        renderAttendees(data.records || [], data.attendees || []);
-        if (!data.active) {
-          clearTimers();
-          if (typeof window.stopSound === "function") window.stopSound();
-          setBroadcasting(false);
-          countdownEl.textContent = "0s";
-          statusEl.textContent = `انتهت الجلسة (${data.duration_sec || 18} ثانية).`;
-          setControlsLocked(false);
+        if (value === undefined) return sessionStorage.getItem(key);
+        sessionStorage.setItem(key, value);
+      } catch (_) {}
+      return null;
+    }
+
+    function setStatus(text) { $("status").textContent = text; }
+
+    async function api(path, body, method) {
+      const resp = await fetch(path, {
+        method: method || (body ? "POST" : "GET"),
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-Teacher-Key": $("key").value },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || "تعذر تنفيذ الطلب.");
+      return data;
+    }
+
+    // Header values must be ASCII; fail with a clear message instead of a fetch error.
+    function keyReady() {
+      if (!/^[\x20-\x7e]+$/.test($("key").value)) {
+        setStatus("أدخل مفتاح الأستاذ بأحرف لاتينية.");
+        return false;
+      }
+      store("teacher_key", $("key").value);
+      return true;
+    }
+
+    function updateModeButtons() {
+      $("protoBtn").textContent = "المحرك: " + (window.getAudioProtocol() === "bfsk" ? "BFSK" : "Hybrid CSS");
+      $("modeBtn").textContent = "النطاق: " + (window.getAudioMode() === "audible" ? "مسموع" : "فوق صوتي");
+    }
+
+    function setControls(active) {
+      $("startBtn").disabled = active;
+      $("protoBtn").disabled = active;
+      $("modeBtn").disabled = active;
+      $("stopBtn").disabled = !active;
+      $("resumeBtn").hidden = !active || broadcasting;
+      if (!active) $("countdown").textContent = "--";
+    }
+
+    function stopLocal() {
+      broadcasting = false;
+      playingCode = null;
+      clearInterval(pollTimer);
+      clearTimeout(edgeTimer);
+      pollTimer = null;
+      window.stopSound();
+    }
+
+    // Rebroadcast only when the code changes. sendSound stops the previous loop itself.
+    function broadcast(session) {
+      if (!broadcasting || session.code === playingCode) return;
+      playingCode = session.code;
+      window.sendSound(session.code, session.seconds_left + 3, {
+        protocol: session.engine_mode, mode: session.audio_mode, ...session.audio_params
+      }).catch((err) => {
+        playingCode = null;
+        setStatus("تعذر البث الصوتي: " + err.message);
+      });
+    }
+
+    function cells(values, tag) {
+      const tr = document.createElement("tr");
+      for (const value of values) {
+        const td = document.createElement(tag || "td");
+        td.textContent = value;
+        tr.appendChild(td);
+      }
+      return tr;
+    }
+
+    function render() {
+      $("presentCount").textContent = state.counts.present;
+      $("absentCount").textContent = state.counts.absent;
+      $("present").replaceChildren(...state.present.map((r) => cells([
+        r.external_id, r.name, `${r.elapsed_sec} ث`,
+        r.protocol === "bfsk" ? "BFSK" : "CSS",
+        r.snr_db === null ? "--" : `${r.snr_db} dB`,
+        [r.decode_ms === null ? "--" : `${r.decode_ms}ms`,
+         r.hard_errors === null ? "" : `err:${r.hard_errors}`,
+         r.combined_used ? "comb" : ""].filter(Boolean).join(" | ")
+      ])));
+      $("absent").replaceChildren(...state.absent.map((s) => {
+        const li = document.createElement("li");
+        li.textContent = `${s.external_id}، ${s.name}`;
+        return li;
+      }));
+      $("csvBtn").disabled = state.counts.present + state.counts.absent === 0;
+      if (!rosterDirty) {
+        $("roster").value = [...state.present, ...state.absent]
+          .map((s) => `${s.external_id}, ${s.name}`).sort().join("\n");
+      }
+    }
+
+    async function refresh() {
+      const mine = ++seq;
+      try {
+        let data = await api("/api/session/teacher" + (viewId ? `?session_id=${encodeURIComponent(viewId)}` : ""));
+        if (mine !== seq) return;            // a newer request replaced this one
+        state = data;
+        const session = data.session;
+        const active = Boolean(session && session.active);
+        if (active) {
+          viewId = session.session_id;
+          store("session_id", viewId);
+          window.setAudioProtocol(session.engine_mode);
+          window.setAudioMode(session.audio_mode);
+          updateModeButtons();
+          $("countdown").textContent = `${Math.ceil(session.seconds_left)}ث`;
+          broadcast(session);
+          clearTimeout(edgeTimer);           // fetch exactly at the window edge
+          edgeTimer = setTimeout(refresh, session.seconds_left * 1000 + 60);
+          if (!pollTimer) pollTimer = setInterval(refresh, 1000);
+          setStatus(broadcasting ? `الجلسة ${viewId} مفتوحة والبث يعمل.`
+                                 : `الجلسة ${viewId} مفتوحة لكن البث متوقف. اضغط «استئناف البث».`);
+        } else if (pollTimer || broadcasting) {
+          stopLocal();
+          setStatus("توقفت الجلسة.");
         }
+        setControls(active);
+        render();
       } catch (err) {
-        console.error("Failed to fetch attendees:", err);
+        if (mine === seq) setStatus(err.message);
       }
     }
 
-    startBtn.addEventListener("click", async () => {
-      if (typeof window.unlockAudio === "function") window.unlockAudio();
-      if (typeof window.stopSound === "function") window.stopSound();
-
-      clearTimers();
-      setControlsLocked(true);
-      statusEl.textContent = "جاري إنشاء الجلسة...";
-      currentSessionState = {
-        sessionId: null,
-        protocol: readAudioProtocol(),
-        mode: readAudioMode(),
-        records: []
-      };
-      renderAttendees([]);
-
+    $("startBtn").addEventListener("click", async () => {
+      if (!keyReady()) return;
+      window.unlockAudio();
+      $("startBtn").disabled = true;
       try {
-        const resp = await fetch("/api/session/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: readAudioMode(),
-            protocol: readAudioProtocol()
-          })
+        const session = await api("/api/session/start", {
+          engine_mode: window.getAudioProtocol(), audio_mode: window.getAudioMode()
         });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-        const data = await resp.json();
-        const { session_id, code, duration_sec, broadcast_sec, mode, protocol, audio_params } = data;
-        console.log("[Teacher] session_id:", session_id, "| protocol:", protocol, "| mode:", mode, "| code:", code);
-
-        currentSessionState = {
-          sessionId: session_id,
-          protocol,
-          mode,
-          records: []
-        };
-
-        const totalSec = Number(duration_sec) || 18;
-        const txDuration = Number(broadcast_sec) || 15;
-
-        sessionIdEl.textContent = session_id;
-        let remaining = totalSec;
-        countdownEl.textContent = `${remaining}s`;
-        statusEl.textContent = `جاري البث (${protocol === "bfsk" ? "BFSK" : "Hybrid CSS"}) واستقبال الحضور...`;
-        setBroadcasting(true);
-
-        sendSound(code, txDuration, { protocol, mode, ...(audio_params || {}) })
-          .then(() => {
-            setBroadcasting(false);
-          })
-          .catch((err) => {
-            console.error("sendSound error:", err);
-            setBroadcasting(false);
-            statusEl.textContent = "حدث خطأ أثناء البث الصوتي: " + err.message;
-          });
-
-        countdownTimer = setInterval(() => {
-          remaining -= 1;
-          if (remaining <= 0) {
-            countdownEl.textContent = "0s";
-            clearTimers();
-            if (typeof window.stopSound === "function") window.stopSound();
-            setBroadcasting(false);
-            statusEl.textContent = `انتهت مهلة الجلسة (${totalSec} ثانية).`;
-            setControlsLocked(false);
-            setTimeout(() => fetchAttendees(session_id), 350);
-          } else {
-            countdownEl.textContent = `${remaining}s`;
-          }
-        }, 1000);
-
-        fetchAttendees(session_id);
-        pollTimer = setInterval(() => fetchAttendees(session_id), 1000);
+        viewId = session.session_id;
+        broadcasting = true;
+        playingCode = null;
+        await refresh();
       } catch (err) {
-        console.error("Failed to start session:", err);
-        setBroadcasting(false);
-        statusEl.textContent = "تعذر بدء الجلسة. تأكد من تشغيل الخادم.";
-        setControlsLocked(false);
+        $("startBtn").disabled = false;
+        setStatus(err.message);
       }
     });
+
+    $("resumeBtn").addEventListener("click", () => {
+      window.unlockAudio();
+      broadcasting = true;
+      playingCode = null;
+      refresh();
+    });
+
+    $("stopBtn").addEventListener("click", async () => {
+      stopLocal();
+      seq++;                                  // drop in-flight responses
+      try {
+        await api("/api/session/stop", null, "POST");
+        await refresh();
+        setStatus("توقفت الجلسة. يمكنك تصدير CSV.");
+      } catch (err) {
+        setStatus("لم يتأكد الإيقاف: " + err.message + " أعد المحاولة.");
+        setControls(true);
+      }
+    });
+
+    $("connectBtn").addEventListener("click", async () => {
+      if (!keyReady()) return;
+      setStatus("تم الدخول.");
+      await refresh();
+    });
+
+    $("roster").addEventListener("input", () => { rosterDirty = true; });
+    $("saveRosterBtn").addEventListener("click", async () => {
+      if (!keyReady()) return;
+      try {
+        const data = await api("/api/roster", { lines: $("roster").value });
+        rosterDirty = false;
+        await refresh();
+        setStatus(`تم حفظ ${data.total} طالباً.`);
+      } catch (err) {
+        setStatus(err.message);
+      }
+    });
+
+    function csvCell(value) {
+      let text = value === null || value === undefined ? "" : String(value);
+      if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = "'" + text;
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    $("csvBtn").addEventListener("click", async () => {
+      await refresh();
+      const fields = ["external_id", "name", "status", "verified_at", "elapsed_sec", "protocol",
+        "snr_db", "sync_snr_db", "decode_ms", "hard_errors", "combined_used", "sample_rate"];
+      const rows = [
+        ...state.present.map((r) => ({ ...r, status: "حاضر", verified_at: new Date(r.verified_at * 1000).toISOString() })),
+        ...state.absent.map((r) => ({ ...r, status: "غائب" }))
+      ];
+      const lines = [fields.join(","), ...rows.map((r) => fields.map((f) => csvCell(r[f])).join(","))];
+      const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `attendance_${viewId || "roster"}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    $("protoBtn").addEventListener("click", () => {
+      window.setAudioProtocol(window.getAudioProtocol() === "bfsk" ? "hybrid_css" : "bfsk");
+      updateModeButtons();
+    });
+    $("modeBtn").addEventListener("click", () => {
+      window.setAudioMode(window.getAudioMode() === "audible" ? "ultrasonic" : "audible");
+      updateModeButtons();
+    });
+
+    updateModeButtons();
+    $("key").value = store("teacher_key") || "";
+    viewId = store("session_id");
+    // After a reload, prefer the active session; otherwise show the last one.
+    if ($("key").value) {
+      const last = viewId;
+      viewId = null;
+      refresh().then(() => {
+        if (state && !state.session && last) { viewId = last; refresh(); }
+      });
+    }
   </script>
 </body>
 </html>
