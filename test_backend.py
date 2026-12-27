@@ -159,6 +159,33 @@ class AttendanceTest(unittest.TestCase):
             self.verify(session, "S1", session["code"])
         self.assertTrue(after.call_args.args[4])
 
+    def test_device_lock_blocks_second_student_and_variants(self):
+        session = self.start()
+        self.assertTrue(self.verify(session, "S1", session["code"], "r1")["accepted"])
+        for variant in ("dev-S1", " dev-S1 ", "DEV-S1"):
+            resp = call("POST", "/api/attendance/verify", {
+                "session_id": session["session_id"], "external_id": "S2",
+                "code": session["code"], "device_token": variant})[1]
+            self.assertFalse(resp["accepted"])
+            self.assertEqual(resp["reason"], "blocked")
+        # S1 retry still works; S2 succeeds from a separate device
+        self.assertTrue(self.verify(session, "S1", session["code"], "r1")["accepted"])
+        self.assertTrue(self.verify(session, "S2", session["code"])["accepted"])
+
+    def test_rate_limit_blocks_device_without_locking_classmate(self):
+        session = self.start()
+        wrong = "0" * 16 if session["code"] != "0" * 16 else "1" * 16
+        for _ in range(security.DEVICE_MAX_FAILURES):
+            resp = call("POST", "/api/attendance/verify", {
+                "session_id": session["session_id"], "external_id": "S1",
+                "code": wrong, "device_token": "attacker-dev"})[1]
+            self.assertEqual(resp["reason"], "bad_code")
+        blocked = call("POST", "/api/attendance/verify", {
+            "session_id": session["session_id"], "external_id": "S1",
+            "code": session["code"], "device_token": "attacker-dev"})[1]
+        self.assertEqual(blocked["reason"], "blocked")
+        self.assertTrue(self.verify(session, "S1", session["code"])["accepted"])
+
 
 if __name__ == "__main__":
     unittest.main()
