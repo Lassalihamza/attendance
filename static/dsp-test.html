@@ -71,6 +71,21 @@
       font-size: 0.8rem;
       font-weight: 700;
     }
+    .badge.warn { background: #fef3c7; color: #92400e; }
+    .badge.good { background: #dcfce7; color: #166534; }
+    label, select { max-width: 100%; }
+    .log { overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+    .note { margin: 0.4rem 0 0.8rem; font-size: 0.82rem; color: #4b5563; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 0.6rem; margin-bottom: 0.8rem; }
+    .stat { background: #f3f5f8; border-radius: 10px; padding: 0.55rem 0.7rem; font-size: 0.78rem; color: #4b5563; }
+    .stat b { display: block; direction: ltr; text-align: right; font-size: 1.15rem; color: #111827; }
+    #spectrogram { display: block; width: 100%; height: 320px; }
+    .scroll { overflow-x: auto; max-height: 380px; direction: ltr; }
+    table { border-collapse: collapse; font-size: 0.78rem; text-align: left; }
+    th, td { padding: 0.35rem 0.55rem; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+    th { position: sticky; top: 0; background: #ffffff; }
+    td { font-family: monospace; }
   </style>
 </head>
 <body>
@@ -125,10 +140,57 @@
     <section class="card">
       <h2>4. المستقبِل (على الهاتف)</h2>
       <div class="row">
+        <label>البيئة:
+          <select id="envSelect">
+            <option value="quiet_room">غرفة هادئة (quiet_room)</option>
+            <option value="noisy_room">غرفة صاخبة (noisy_room)</option>
+            <option value="lecture_hall">قاعة محاضرات (lecture_hall)</option>
+            <option value="corridor">ممر (corridor)</option>
+            <option value="outdoor">خارجي (outdoor)</option>
+            <option value="other">أخرى (other)</option>
+          </select>
+        </label>
+        <label>المسافة (م): <input id="distanceInput" type="number" min="0" step="any" inputmode="decimal" style="width: 84px;"></label>
+        <label>الجهاز: <input id="deviceInput" type="text" maxlength="80" placeholder="Galaxy A54" style="width: 150px;"></label>
+      </div>
+      <div class="row">
+        <label>الكود المتوقع: <input id="expectedInput" class="mono" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1010110011010010 / ACD2" style="width: 215px;"></label>
+        <button id="copyCodeBtn" class="btn-light" type="button">نسخ كود المرسِل</button>
+      </div>
+      <p class="note">الكود المتوقع: 16 بتاً (0/1) أو 4 خانات Hex. اتركه فارغاً لتسجيل المحاولة دون مقارنة.</p>
+      <div class="row">
         <button id="rxBtn" class="btn-primary" type="button">التقاط وفك التشفير</button>
         <span id="rxStatus"></span>
       </div>
       <div id="rxLog" class="log">جاهز للاستماع...</div>
+    </section>
+
+    <!-- تشخيص العتاد -->
+    <section class="card">
+      <h2>5. تشخيص الميكروفون والعتاد</h2>
+      <div id="hwBadges" class="row"><span class="badge">يظهر التشخيص بعد أول التقاط</span></div>
+      <div id="hwLog" class="log"></div>
+    </section>
+
+    <!-- الطيف -->
+    <section class="card">
+      <h2>6. الطيف وطاقة النطاقات (آخر التقاط)</h2>
+      <div id="bandStats" class="stats"></div>
+      <canvas id="spectrogram" dir="ltr" role="img" aria-label="Spectrogram" hidden></canvas>
+      <p id="specNote" class="note">يُرسم الطيف بعد انتهاء التسجيل.</p>
+      <p class="note">«القمة فوق الأرضية» تقارن أقوى تردد في النطاق بالنطاقات المجاورة له. القيمة المنخفضة تعني أن الإشارة لم تظهر بوضوح، ولا تحدد هل السبب السماعة أم الميكروفون أم مستوى الصوت. قد ينجح فك التشفير حتى قرب 0 dB.</p>
+    </section>
+
+    <!-- سجل التجارب -->
+    <section class="card">
+      <h2>7. سجل التجارب الميدانية</h2>
+      <div id="summary" class="stats"></div>
+      <div class="row">
+        <button id="csvBtn" class="btn-primary" type="button">تصدير CSV</button>
+        <button id="clearBtn" class="btn-danger" type="button">مسح السجل</button>
+        <span id="storageStatus" class="fail"></span>
+      </div>
+      <div class="scroll"><table id="trialTable"></table></div>
     </section>
   </div>
 
@@ -201,21 +263,453 @@
       window.stopSound();
     });
 
+    // ------------------------------------------------------------ المختبر الميداني
+    const byId = (id) => document.getElementById(id);
+    const envSelect = byId("envSelect");
+    const distanceInput = byId("distanceInput");
+    const deviceInput = byId("deviceInput");
+    const expectedInput = byId("expectedInput");
+    const spectrogram = byId("spectrogram");
+    const storageStatus = byId("storageStatus");
+
+    const BANDS = {
+      ultra: { label: "فوق صوتي 18–19.2 kHz", tag: "18-19.2 kHz", lo: 18000, hi: 19200, guards: [[16800, 17600], [19600, 20400]] },
+      audible: { label: "مسموع 2–3.2 kHz", tag: "2-3.2 kHz", lo: 2000, hi: 3200, guards: [[1000, 1600], [3600, 4200]] }
+    };
+    const MIN_SAMPLE_RATE = 40400; // 2 × 19200 + 2000: نفس شرط dsp.js
+
+    const finite = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const round1 = (v) => (finite(v) === null ? null : Number(v.toFixed(1)));
+
+    function addEl(parent, tag, text, className = "") {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      if (className) el.className = className;
+      parent.appendChild(el);
+      return el;
+    }
+
+    function addStat(parent, label, value) {
+      const box = addEl(parent, "div", "", "stat");
+      addEl(box, "b", value);
+      addEl(box, "span", label);
+    }
+
+    /** يعيد 16 بتاً، أو "" إذا كان الحقل فارغاً، أو null إذا كان غير صالح. */
+    function parseExpectedCode(raw) {
+      const text = raw.trim();
+      if (text === "" || /^[01]{16}$/.test(text)) return text;
+      const hex = /^(?:0x)?([0-9a-f]{4})$/i.exec(text);
+      return hex ? parseInt(hex[1], 16).toString(2).padStart(16, "0") : null;
+    }
+
+    byId("copyCodeBtn").addEventListener("click", () => {
+      expectedInput.value = codeInput.value.trim();
+    });
+
+    // ---------------------------------------- الطيف وطاقة النطاقات (بعد الالتقاط فقط)
+    const FFT_SIZE = 2048;
+    const FFT_HOP = 512;
+    const SPEC_ROWS = 256;
+
+    function fft(re, im, cos, sin) {
+      const n = re.length;
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          [re[i], re[j]] = [re[j], re[i]];
+          [im[i], im[j]] = [im[j], im[i]];
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const half = len >> 1;
+        const step = n / len;
+        for (let i = 0; i < n; i += len) {
+          for (let k = 0; k < half; k++) {
+            const a = i + k;
+            const b = a + half;
+            const vr = re[b] * cos[k * step] + im[b] * sin[k * step];
+            const vi = im[b] * cos[k * step] - re[b] * sin[k * step];
+            re[b] = re[a] - vr;
+            im[b] = im[a] - vi;
+            re[a] += vr;
+            im[a] += vi;
+          }
+        }
+      }
+    }
+
+    const toDb = (power) => 10 * Math.log10(power + 1e-12);
+
+    /** القدرة منسوبة إلى جيب كامل المدى: جيب سعته 1 يعطي 0 dBFS. */
+    function analyzeSpectrum(samples, sampleRate) {
+      const bins = FFT_SIZE / 2;
+      const frames = Math.max(1, Math.floor((samples.length - FFT_SIZE) / FFT_HOP) + 1);
+      const win = new Float64Array(FFT_SIZE);
+      const cos = new Float64Array(bins);
+      const sin = new Float64Array(bins);
+      let winPower = 0;
+      for (let n = 0; n < FFT_SIZE; n++) {
+        win[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / FFT_SIZE);
+        winPower += win[n] * win[n];
+      }
+      for (let k = 0; k < bins; k++) {
+        cos[k] = Math.cos((2 * Math.PI * k) / FFT_SIZE);
+        sin[k] = Math.sin((2 * Math.PI * k) / FFT_SIZE);
+      }
+      const scale = 4 / (FFT_SIZE * winPower);
+      const mean = new Float64Array(bins);
+      const grid = new Float32Array(frames * SPEC_ROWS); // أعلى قيمة في كل صف كي لا تضيع الإشارات الضيقة
+      const re = new Float64Array(FFT_SIZE);
+      const im = new Float64Array(FFT_SIZE);
+      const perRow = bins / SPEC_ROWS;
+
+      for (let f = 0; f < frames; f++) {
+        for (let n = 0; n < FFT_SIZE; n++) re[n] = (samples[f * FFT_HOP + n] || 0) * win[n];
+        im.fill(0);
+        fft(re, im, cos, sin);
+        for (let r = 0; r < SPEC_ROWS; r++) {
+          let top = 0;
+          for (let k = r * perRow; k < (r + 1) * perRow; k++) {
+            const p = (re[k] * re[k] + im[k] * im[k]) * scale;
+            mean[k] += p / frames;
+            if (p > top) top = p;
+          }
+          grid[f * SPEC_ROWS + r] = toDb(top);
+        }
+      }
+
+      const binsIn = (lo, hi) =>
+        mean.slice(Math.ceil((lo * FFT_SIZE) / sampleRate), Math.floor((hi * FFT_SIZE) / sampleRate) + 1);
+      const measure = ({ lo, hi, guards }) => {
+        if (hi > sampleRate / 2) return { bandDb: null, peakToFloorDb: null };
+        const band = binsIn(lo, hi);
+        const floor = guards.flatMap(([a, b]) => [...binsIn(a, b)]).sort((a, b) => a - b);
+        return {
+          bandDb: round1(toDb(band.reduce((sum, p) => sum + p, 0))),
+          peakToFloorDb: round1(toDb(Math.max(...band)) - toDb(floor[floor.length >> 1]))
+        };
+      };
+      return {
+        frames, grid, sampleRate, durationSec: samples.length / sampleRate,
+        ultra: measure(BANDS.ultra), audible: measure(BANDS.audible)
+      };
+    }
+
+    function drawSpectrogram({ frames, grid, sampleRate, durationSec }) {
+      const sorted = Float32Array.from(grid).sort();
+      const floorDb = sorted[sorted.length >> 1];
+      const topDb = Math.min(floorDb + 60, Math.max(floorDb + 20, sorted[Math.floor(sorted.length * 0.995)]));
+
+      const image = new ImageData(frames, SPEC_ROWS);
+      for (let f = 0; f < frames; f++) {
+        for (let r = 0; r < SPEC_ROWS; r++) {
+          const t = Math.min(1, Math.max(0, (grid[f * SPEC_ROWS + r] - floorDb) / (topDb - floorDb)));
+          const at = 4 * ((SPEC_ROWS - 1 - r) * frames + f);
+          image.data[at] = 13 + 192 * t * t; // تدرج أزرق واحد: داكن = ضعيف، فاتح = قوي
+          image.data[at + 1] = 20 + 206 * t;
+          image.data[at + 2] = 38 + 213 * Math.sqrt(t);
+          image.data[at + 3] = 255;
+        }
+      }
+      const layer = document.createElement("canvas");
+      layer.width = frames;
+      layer.height = SPEC_ROWS;
+      layer.getContext("2d").putImageData(image, 0, 0);
+
+      spectrogram.hidden = false;
+      const w = spectrogram.clientWidth;
+      const h = spectrogram.clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      spectrogram.width = Math.round(w * dpr);
+      spectrogram.height = Math.round(h * dpr);
+      const ctx = spectrogram.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.direction = "ltr";
+      ctx.font = "11px system-ui, sans-serif";
+
+      const left = 44, top = 8, plotW = w - left - 8, plotH = h - top - 34;
+      const nyquist = sampleRate / 2;
+      const yOf = (hz) => top + plotH * (1 - hz / nyquist);
+      ctx.drawImage(layer, left, top, plotW, plotH);
+
+      ctx.fillStyle = "#4b5563";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "right";
+      for (let hz = 0; hz <= nyquist; hz += 4000) ctx.fillText(hz / 1000 + "k", left - 6, yOf(hz));
+      ctx.textBaseline = "top";
+      ctx.textAlign = "center";
+      for (let sec = 0; sec <= durationSec; sec++) ctx.fillText(sec + "s", left + (plotW * sec) / durationSec, top + plotH + 5);
+      ctx.fillText("Hz / time", left + plotW / 2, top + plotH + 19);
+
+      for (const { lo, hi, tag } of Object.values(BANDS)) {
+        if (lo > nyquist) continue;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.setLineDash([6, 4]);
+        for (const hz of [lo, hi]) {
+          if (hz > nyquist) continue;
+          ctx.beginPath();
+          ctx.moveTo(left, yOf(hz));
+          ctx.lineTo(left + plotW, yOf(hz));
+          ctx.stroke();
+        }
+        // العنوان تحت النطاق الأعلى وفوق النطاق الأدنى كي لا يغطي الإشارة
+        const above = lo < nyquist / 2;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const y = above ? yOf(hi) - 11 : yOf(lo) + 11;
+        ctx.fillStyle = "rgba(13, 20, 38, 0.85)";
+        ctx.fillRect(left + 4, y - 8, ctx.measureText(tag).width + 8, 16);
+        ctx.fillStyle = "#fde68a";
+        ctx.fillText(tag, left + 8, y);
+      }
+      byId("specNote").textContent =
+        `المحور الرأسي 0–${nyquist} Hz | اللون من ${floorDb.toFixed(0)} (داكن) إلى ${topDb.toFixed(0)} dBFS (فاتح) | الخطوط المتقطعة = حدود النطاقين`;
+    }
+
+    function renderBands(spectrum) {
+      const box = byId("bandStats");
+      box.replaceChildren();
+      for (const key of Object.keys(BANDS)) {
+        const { bandDb, peakToFloorDb } = spectrum[key];
+        addStat(box, `طاقة ${BANDS[key].label}`, bandDb === null ? "n/a" : `${bandDb} dBFS`);
+        addStat(box, `القمة فوق الأرضية: ${BANDS[key].label}`, peakToFloorDb === null ? "n/a" : `${peakToFloorDb} dB`);
+      }
+    }
+
+    // ---------------------------------------- تشخيص العتاد
+    const PROCESSING = { autoGainControl: "AGC", noiseSuppression: "Noise Suppression", echoCancellation: "Echo Cancellation" };
+
+    function renderHardware(cap = null) {
+      const track = (cap && cap.trackSettings) || {};
+      const shown = (v) => (v === undefined || v === null ? "not reported" : String(v));
+      const lines = [];
+      if (cap) {
+        lines.push(`capture sampleRate : ${cap.sampleRate}`);
+        for (const key of ["sampleRate", "channelCount", ...Object.keys(PROCESSING)]) {
+          lines.push(`track ${key} : ${shown(track[key])}`);
+        }
+      }
+      const uaData = navigator.userAgentData;
+      lines.push(`platform : ${(uaData && uaData.platform) || navigator.platform || "not reported"}`);
+      lines.push(`browser  : ${navigator.userAgent}`);
+      byId("hwLog").textContent = lines.join("\n");
+      if (!cap) return;
+
+      const badges = byId("hwBadges");
+      badges.replaceChildren();
+      for (const [name, rate] of [["التقاط", cap.sampleRate], ["ميكروفون", track.sampleRate]]) {
+        if (rate < MIN_SAMPLE_RATE) addEl(badges, "span", `⚠ معدل عينات ${name} منخفض: ${rate} Hz < ${MIN_SAMPLE_RATE}`, "badge warn");
+      }
+      for (const [key, name] of Object.entries(PROCESSING)) {
+        // قد تكون echoCancellation نصاً مثل "all" في المتصفحات الحديثة
+        if (track[key]) addEl(badges, "span", `⚠ ${name} ما زال مفعّلاً رغم طلب إيقافه`, "badge warn");
+        else if (track[key] !== false) addEl(badges, "span", `? ${name}: لم يبلّغ عنه المتصفح`, "badge");
+      }
+      if (!badges.children.length) addEl(badges, "span", "✓ إعدادات الميكروفون سليمة", "badge good");
+    }
+
+    // ---------------------------------------- سجل التجارب
+    const STORAGE_KEY = "dsp_lab_trials_v1";
+    const COLUMNS = [
+      "timestamp", "environment", "distance_m", "device_label", "protocol", "audio_mode",
+      "expected_code", "decoded_code", "matched", "sync_snr_db", "snr_db", "hard_errors",
+      "combined_used", "decode_ms", "sample_rate", "agc_actual", "ns_actual", "ec_actual",
+      "ultra_band_db", "audible_band_db", "error_reason"
+    ];
+    const OUTCOMES = {
+      match: ["ok", "مطابق تماماً"],
+      false: ["fail", "فك خاطئ (الكود مختلف)"],
+      none: ["fail", "لم يُفك أي كود"],
+      unverified: ["", "تم الفك دون كود متوقع للمقارنة"]
+    };
+
+    function outcomeOf(trial) {
+      if (!trial.decoded_code) return "none";
+      if (!trial.expected_code) return "unverified";
+      return trial.matched ? "match" : "false";
+    }
+
+    function loadTrials() {
+      let raw = null;
+      try {
+        raw = localStorage.getItem(STORAGE_KEY);
+        const data = JSON.parse(raw || "[]");
+        if (!Array.isArray(data)) throw new Error("not an array");
+        return data.filter((t) => t && typeof t === "object");
+      } catch (_) {
+        storageStatus.textContent = raw === null
+          ? "⚠ التخزين المحلي غير متاح: صدّر CSV قبل إغلاق الصفحة."
+          : "⚠ السجل المحفوظ تالف وبدأ سجل جديد (نسخة في " + STORAGE_KEY + "_corrupt).";
+        try { if (raw !== null) localStorage.setItem(STORAGE_KEY + "_corrupt", raw); } catch (_) {}
+        return [];
+      }
+    }
+
+    function saveTrials() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(trials));
+        storageStatus.textContent = "";
+      } catch (_) {
+        storageStatus.textContent = "⚠ تعذر حفظ السجل: صدّر CSV قبل إغلاق الصفحة.";
+      }
+    }
+
+    function renderTrials() {
+      const summary = byId("summary");
+      summary.replaceChildren();
+      const count = (test) => trials.filter(test).length;
+      const percent = (part, whole) => (whole ? `${((100 * part) / whole).toFixed(1)}% (${part}/${whole})` : "—");
+      const average = (key, unit) => {
+        const values = trials.map((t) => t[key]).filter((v) => finite(v) !== null);
+        return values.length
+          ? `${(values.reduce((a, b) => a + b, 0) / values.length).toFixed(1)} ${unit} (n=${values.length})`
+          : "—";
+      };
+      addStat(summary, "إجمالي المحاولات", String(trials.length));
+      addStat(summary, "نسبة الفك", percent(count((t) => t.decoded_code), trials.length));
+      addStat(summary, "المطابقة التامة (من المحاولات ذات الكود المتوقع)", percent(count((t) => outcomeOf(t) === "match"), count((t) => t.expected_code)));
+      addStat(summary, "فك خاطئ", String(count((t) => outcomeOf(t) === "false")));
+      addStat(summary, "متوسط SNR", average("snr_db", "dB"));
+      addStat(summary, "متوسط Sync SNR", average("sync_snr_db", "dB"));
+      addStat(summary, "متوسط زمن الفك", average("decode_ms", "ms"));
+
+      const table = byId("trialTable");
+      table.replaceChildren();
+      const head = table.createTHead().insertRow();
+      for (const col of COLUMNS) addEl(head, "th", col);
+      const body = table.createTBody();
+      for (const trial of [...trials].reverse()) {
+        const row = body.insertRow();
+        for (const col of COLUMNS) {
+          const isResult = col === "matched";
+          const [cls, text] = isResult ? OUTCOMES[outcomeOf(trial)] : ["", String(trial[col] ?? "")];
+          addEl(row, "td", text, cls);
+        }
+      }
+      byId("csvBtn").disabled = byId("clearBtn").disabled = trials.length === 0;
+    }
+
+    function csvCell(col, value) {
+      let text = String(value ?? "");
+      // منع تنفيذ النص الحر كمعادلة عند فتح الملف في Excel
+      if ((col === "device_label" || col === "error_reason") && /^\s*[=+\-@]/.test(text)) text = "'" + text;
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    function trialsToCsv() {
+      const rows = trials.map((t) => COLUMNS.map((col) => csvCell(col, t[col])).join(","));
+      return "\ufeff" + [COLUMNS.join(","), ...rows].join("\r\n") + "\r\n"; // BOM كي يقرأ Excel العربية
+    }
+
+    byId("csvBtn").addEventListener("click", () => {
+      const url = URL.createObjectURL(new Blob([trialsToCsv()], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `dsp-trials-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
+
+    byId("clearBtn").addEventListener("click", () => {
+      if (!confirm(`حذف ${trials.length} محاولة نهائياً؟ صدّر CSV أولاً إن احتجتها.`)) return;
+      trials = [];
+      saveTrials();
+      renderTrials();
+    });
+
+    let trials = loadTrials();
+    window.addEventListener("storage", (e) => { // تبويب آخر عدّل السجل
+      if (e.key !== STORAGE_KEY && e.key !== null) return;
+      trials = loadTrials();
+      renderTrials();
+    });
+    renderTrials();
+    renderHardware();
+
+    // ---------------------------------------- الالتقاط
+    function setRxStatus(className, text) {
+      rxStatus.replaceChildren();
+      addEl(rxStatus, "span", text, className);
+    }
+
     rxBtn.addEventListener("click", async () => {
+      const expected = parseExpectedCode(expectedInput.value);
+      if (expected === null) {
+        setRxStatus("fail", "الكود المتوقع غير صالح: 16 بتاً أو 4 خانات Hex.");
+        return;
+      }
+      if (!distanceInput.checkValidity()) {
+        setRxStatus("fail", "المسافة غير صالحة.");
+        return;
+      }
+      // تثبيت البيانات والإعدادات قبل التسجيل كي لا يغيّرها تعديل لاحق
       const opts = getOpts();
       const cfg = window.getAudioConfig(opts);
+      const meta = {
+        timestamp: new Date().toISOString(),
+        environment: envSelect.value,
+        distance_m: finite(distanceInput.valueAsNumber),
+        device_label: deviceInput.value.trim()
+      };
       rxBtn.disabled = true;
-      rxStatus.textContent = `جاري الاستماع (${cfg.recordDurationSec}s)...`;
+      setRxStatus("", `جاري الاستماع (${cfg.recordDurationSec}s)...`);
       try {
-        const res = await window.receiveSound(opts);
-        const expected = codeInput.value.trim();
-        const match = res.ok && res.code === expected;
-        rxStatus.innerHTML = res.ok
-          ? `<span class="ok">تم الفك (${res.decodeMs}ms)${match ? " — مطابق للكود" : ""}</span>`
-          : `<span class="fail">فشل الالتقاط</span>`;
-        rxLog.textContent = JSON.stringify(res, null, 2);
+        const cap = await window.captureAudio(cfg.recordDurationSec, opts);
+        if (!cap.ok) { // لا يوجد تسجيل، فلا تُحسب محاولة
+          setRxStatus("fail", "فشل الالتقاط (لم تُسجَّل محاولة)");
+          rxLog.textContent = cap.reason;
+          return;
+        }
+        const res = window.decodeCapturedAudio(cap.samples, cap.sampleRate, opts);
+        const track = cap.trackSettings || {};
+        const diag = res.diagnostics || {};
+        const decoded = res.ok ? res.code : "";
+        const trial = {
+          ...meta,
+          protocol: opts.protocol,
+          audio_mode: opts.mode,
+          expected_code: expected,
+          decoded_code: decoded,
+          matched: expected ? decoded === expected : null,
+          sync_snr_db: finite(diag.syncSnrDb),
+          snr_db: finite(res.snrDb ?? diag.bestSnrDb),
+          hard_errors: finite(diag.hardErrors),
+          combined_used: diag.combinedUsed ?? null,
+          decode_ms: finite(res.decodeMs),
+          sample_rate: cap.sampleRate,
+          agc_actual: track.autoGainControl ?? null,
+          ns_actual: track.noiseSuppression ?? null,
+          ec_actual: track.echoCancellation ?? null,
+          ultra_band_db: null,
+          audible_band_db: null,
+          error_reason: res.ok ? "" : res.reason
+        };
+        const [cls, text] = OUTCOMES[outcomeOf(trial)];
+        setRxStatus(cls, text + (trial.decode_ms === null ? "" : ` (${trial.decode_ms}ms)`));
+        rxLog.textContent = JSON.stringify(
+          { ...res, expected, diagnostics: { ...diag, trackSettings: cap.trackSettings } }, null, 2);
+        renderHardware(cap);
+
+        await new Promise((resolve) => setTimeout(resolve, 30)); // إظهار النتيجة قبل حساب الطيف
+        try {
+          const spectrum = analyzeSpectrum(cap.samples, cap.sampleRate);
+          trial.ultra_band_db = spectrum.ultra.bandDb;
+          trial.audible_band_db = spectrum.audible.bandDb;
+          renderBands(spectrum);
+          drawSpectrogram(spectrum);
+        } catch (e) {
+          byId("specNote").textContent = "تعذر رسم الطيف: " + e.message;
+        }
+        trials.push(trial);
+        saveTrials();
+        renderTrials();
       } catch (e) {
-        rxStatus.innerHTML = `<span class="fail">خطأ</span>`;
+        setRxStatus("fail", "خطأ");
         rxLog.textContent = e.message;
       } finally {
         rxBtn.disabled = false;
