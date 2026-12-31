@@ -31,13 +31,15 @@
       RECORD_DURATION_SEC: 5.4, // يضمن حزمتين كاملتين: 3 * 1.85 - 0.15 = 5.40s
       MIN_SYNC_SNR_DB: 13.0,    // بوابة قمة التزامن ضد الضوضاء
       MIN_SYMBOL_SNR_DB: 4.0,   // بوابة جودة الرموز
-      MAX_HARD_ERRORS: 10,      // أقصى عدد أخطاء أولية مسموح به قبل القبول
+      MAX_BLOCK_ERRORS: 3,      // حد كل كتلة Golay (نصف قطر التصحيح المضمون: d_min = 8)، أي 6 كحد أقصى للحزمة
       MODES: {
         ultrasonic: { fLow: 18000, fHigh: 19200, gain: 0.85 },
         audible: { fLow: 2000, fHigh: 3200, gain: 0.15 }
       }
     }
   };
+
+  const RESUME_TIMEOUT_MS = 3000;
 
   let currentProtocol = DSP_CONFIG.DEFAULT_PROTOCOL;
   let currentMode = DSP_CONFIG.DEFAULT_MODE;
@@ -176,6 +178,7 @@
       code: code16,
       crcOk,
       hardErrors,
+      maxBlockErrors: Math.max(decA.hardErrors, decB.hardErrors),
       score: decA.score + decB.score
     };
   }
@@ -254,10 +257,34 @@
     return txCtx;
   }
 
+  // resume() قد يبقى معلقاً للأبد إذا منع المتصفح الصوت
+  async function resumeContext(ctx) {
+    if (ctx.state === "running") return;
+    let timer;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("لم يستجب محرك الصوت في المتصفح. اضغط الزر مرة أخرى.")),
+            RESUME_TIMEOUT_MS
+          );
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // حالة سياق الإرسال: "running" تعني أن الصوت يخرج فعلاً
+  function getTxState() {
+    return txCtx ? txCtx.state : "none";
+  }
+
   function unlockAudio() {
     try {
       const ctx = ensureTxContext();
-      if (ctx.state === "suspended") {
+      if (ctx.state !== "running") {
         ctx.resume().catch(() => {});
       }
     } catch (_) {}
@@ -508,8 +535,10 @@
 
     const cfg = resolveConfig(modeOrOptions);
     const ctx = ensureTxContext();
-    if (ctx.state === "suspended") {
-      await ctx.resume();
+    try {
+      await resumeContext(ctx);
+    } catch (err) {
+      if (myToken === txSessionToken) throw err; // وإلا فقد حلّ بث أحدث محل هذا
     }
 
     const sr = ctx.sampleRate;
@@ -599,27 +628,29 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       }
     });
 
-    const AudioCtx = global.AudioContext || global.webkitAudioContext;
-    const rxCtx = new AudioCtx();
-    if (rxCtx.state === "suspended") {
-      await rxCtx.resume();
-    }
-
-    if (!rxCtx.audioWorklet) {
-      stream.getTracks().forEach((t) => t.stop());
-      await rxCtx.close();
-      throw new Error("المتصفح لا يدعم AudioWorklet (تحقق من HTTPS أو حدّث المتصفح).");
-    }
-
-    const sr = rxCtx.sampleRate;
-    const targetSamples = Math.ceil(sr * durationSec);
-    const buffer = new Float32Array(targetSamples);
-    let offset = 0;
-
-    const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-    const workletUrl = URL.createObjectURL(blob);
+    let rxCtx = null;
+    let workletUrl = null;
 
     try {
+      const track = stream.getAudioTracks()[0];
+      const trackSettings = track && track.getSettings ? track.getSettings() : null;
+
+      const AudioCtx = global.AudioContext || global.webkitAudioContext;
+      rxCtx = new AudioCtx();
+      await resumeContext(rxCtx);
+
+      if (!rxCtx.audioWorklet) {
+        throw new Error("المتصفح لا يدعم AudioWorklet (تحقق من HTTPS أو حدّث المتصفح).");
+      }
+
+      const sr = rxCtx.sampleRate;
+      const targetSamples = Math.ceil(sr * durationSec);
+      const buffer = new Float32Array(targetSamples);
+      let offset = 0;
+
+      const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+      workletUrl = URL.createObjectURL(blob);
+
       await rxCtx.audioWorklet.addModule(workletUrl);
       const source = rxCtx.createMediaStreamSource(stream);
       const workletNode = new AudioWorkletNode(rxCtx, "raw-recorder-processor");
@@ -657,11 +688,11 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       source.disconnect();
       workletNode.disconnect();
       silentGain.disconnect();
-      return { samples: buffer, sampleRate: sr };
+      return { samples: buffer, sampleRate: sr, trackSettings };
     } finally {
-      URL.revokeObjectURL(workletUrl);
       stream.getTracks().forEach((t) => t.stop());
-      await rxCtx.close();
+      if (workletUrl) URL.revokeObjectURL(workletUrl);
+      if (rxCtx) rxCtx.close().catch(() => {});
     }
   }
 
@@ -1090,7 +1121,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
       if (
         syncSnrDb >= hc.MIN_SYNC_SNR_DB &&
         symSnrDb >= hc.MIN_SYMBOL_SNR_DB &&
-        dec.hardErrors <= hc.MAX_HARD_ERRORS
+        dec.maxBlockErrors <= hc.MAX_BLOCK_ERRORS
       ) {
         // نفضّل الأقل أخطاء أولية ثم الأعلى SNR
         const rank = symSnrDb - dec.hardErrors * 1.5 + (combinedUsed ? 1.0 : 0);
@@ -1135,8 +1166,9 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
           combinedSoft[b] = pkt1.soft48[b] + pkt2.soft48[b];
         }
         const snr2 = 10 * Math.log10(pkt2.meanWinPower / noisePower);
-        // الدمج الناعم يضاعف طاقة الإشارة مقارنة بالضوضاء (+3 dB تقريباً)
-        const combinedSnr = 10 * Math.log10((pkt1.meanWinPower + pkt2.meanWinPower) / noisePower);
+        // جمع دورتين يجمع ضوضاءهما أيضاً، لذلك نقسم على ضعف أرضية الضوضاء
+        const combinedSnr =
+          10 * Math.log10((pkt1.meanWinPower + pkt2.meanWinPower) / (2 * noisePower));
         const pairSyncDb = Math.max(pk.syncSnrDb, 10 * Math.log10(corrPower[idx2] / noisePower));
 
         evaluateCandidate(combinedSoft, combinedSnr, pairSyncDb, true);
@@ -1188,8 +1220,8 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
     const cfg = resolveConfig(modeOrOptions);
     const dur = Number(durationSec) || cfg.recordDurationSec;
     try {
-      const { samples, sampleRate } = await recordRawAudio(dur);
-      return { ok: true, samples, sampleRate, durationSec: dur };
+      const { samples, sampleRate, trackSettings } = await recordRawAudio(dur);
+      return { ok: true, samples, sampleRate, trackSettings, durationSec: dur };
     } catch (err) {
       return {
         ok: false,
@@ -1247,7 +1279,9 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
         diagnostics: { preambleHits: 0, syncPeaks: 0, crcHits: 0, bestSnrDb: null }
       };
     }
-    return decodeCapturedAudio(cap.samples, cap.sampleRate, cfg);
+    const result = decodeCapturedAudio(cap.samples, cap.sampleRate, cfg);
+    result.diagnostics.trackSettings = cap.trackSettings;
+    return result;
   }
 
   // ============================================================
@@ -1347,6 +1381,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
     setAudioProtocol,
     getAudioConfig,
     unlockAudio,
+    getTxState,
     computeCRC8,
     buildPacket,
     sendSound,
@@ -1365,6 +1400,7 @@ registerProcessor("raw-recorder-processor", RawRecorderProcessor);
   global.setAudioProtocol = setAudioProtocol;
   global.getAudioConfig = getAudioConfig;
   global.unlockAudio = unlockAudio;
+  global.getTxState = getTxState;
   global.computeCRC8 = computeCRC8;
   global.buildPacket = buildPacket;
   global.sendSound = sendSound;

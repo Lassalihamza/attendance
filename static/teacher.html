@@ -85,7 +85,7 @@
     </section>
   </div>
 
-  <script src="/dsp.js?v=8"></script>
+  <script src="/dsp.js?v=9"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let state = null;        // last /api/session/teacher response
@@ -131,12 +131,17 @@
       $("modeBtn").textContent = "النطاق: " + (window.getAudioMode() === "audible" ? "مسموع" : "فوق صوتي");
     }
 
+    // The browser may block or suspend audio; only a running context is really heard.
+    function onAir() {
+      return broadcasting && playingCode !== null && window.getTxState() === "running";
+    }
+
     function setControls(active) {
       $("startBtn").disabled = active;
       $("protoBtn").disabled = active;
       $("modeBtn").disabled = active;
       $("stopBtn").disabled = !active;
-      $("resumeBtn").hidden = !active || broadcasting;
+      $("resumeBtn").hidden = !active || onAir();
       if (!active) $("countdown").textContent = "--";
     }
 
@@ -156,6 +161,7 @@
       window.sendSound(session.code, session.seconds_left + 3, {
         protocol: session.engine_mode, mode: session.audio_mode, ...session.audio_params
       }).catch((err) => {
+        if (playingCode !== session.code) return;   // a newer broadcast replaced this one
         playingCode = null;
         setStatus("تعذر البث الصوتي: " + err.message);
       });
@@ -213,8 +219,9 @@
           clearTimeout(edgeTimer);           // fetch exactly at the window edge
           edgeTimer = setTimeout(refresh, session.seconds_left * 1000 + 60);
           if (!pollTimer) pollTimer = setInterval(refresh, 1000);
-          setStatus(broadcasting ? `الجلسة ${viewId} مفتوحة والبث يعمل.`
-                                 : `الجلسة ${viewId} مفتوحة لكن البث متوقف. اضغط «استئناف البث».`);
+          setStatus(onAir() ? `الجلسة ${viewId} مفتوحة والبث يعمل.`
+                            : broadcasting ? `الجلسة ${viewId} مفتوحة لكن المتصفح لم يشغّل الصوت. اضغط «استئناف البث».`
+                            : `الجلسة ${viewId} مفتوحة لكن البث متوقف. اضغط «استئناف البث».`);
         } else if (pollTimer || broadcasting) {
           stopLocal();
           setStatus("توقفت الجلسة.");

@@ -18,8 +18,8 @@ P, G = main.ROTATION_PERIOD_SEC, main.GRACE_WINDOW_SEC
 T0 = float(P * 1000)  # exactly on a window boundary
 
 
-def call(method, path, body=None, key=None, query=""):
-    """Send one request to the app and return (status, json)."""
+def request(method, path, body=None, key=None, query=""):
+    """Send one request to the app and return (status, headers, raw body)."""
     payload = json.dumps(body).encode() if body is not None else b""
     headers = [(b"content-type", b"application/json")]
     if key:
@@ -28,7 +28,7 @@ def call(method, path, body=None, key=None, query=""):
              "path": path, "raw_path": path.encode(), "query_string": query.encode(),
              "headers": headers, "scheme": "http", "root_path": "",
              "server": ("test", 80), "client": ("127.0.0.1", 1)}
-    out = {"status": 0, "body": b""}
+    out = {"status": 0, "headers": {}, "body": b""}
 
     async def receive():
         return {"type": "http.request", "body": payload, "more_body": False}
@@ -36,11 +36,18 @@ def call(method, path, body=None, key=None, query=""):
     async def send(message):
         if message["type"] == "http.response.start":
             out["status"] = message["status"]
+            out["headers"] = {k.decode(): v.decode() for k, v in message["headers"]}
         else:
             out["body"] += message.get("body", b"")
 
     asyncio.run(main.app(scope, receive, send))
-    return out["status"], json.loads(out["body"])
+    return out["status"], out["headers"], out["body"]
+
+
+def call(method, path, body=None, key=None, query=""):
+    """Send one request to the app and return (status, json)."""
+    status, _, raw = request(method, path, body, key, query)
+    return status, json.loads(raw)
 
 
 def teacher(method, path, body=None, query=""):
@@ -113,9 +120,39 @@ class AttendanceTest(unittest.TestCase):
 
     def test_bad_input_and_unknown_student(self):
         session = self.start()
-        for code in ("", "1" * 15, "٠" * 16):
+        for code in ("1" * 15, "٠" * 16):
             self.assertEqual(self.verify(session, "S1", code)["reason"], "bad_code")
         self.assertEqual(self.verify(session, "GHOST", session["code"])["reason"], "not_registered")
+
+    def test_invalid_verify_fields_are_rejected(self):
+        session = self.start()
+        good = {"session_id": session["session_id"], "external_id": "S1", "code": session["code"],
+                "device_token": "dev-S1", "snr_db": 100, "sync_snr_db": -100, "decode_ms": 60000,
+                "hard_errors": 48, "sample_rate": 192000}
+        inf, nan = float("inf"), float("nan")
+        bad = [(f, v) for f in ("snr_db", "sync_snr_db") for v in (nan, inf, -inf, 100.1, -100.1)]
+        bad += [("decode_ms", v) for v in (-1, 60001, 10 ** 30, inf, nan)]
+        bad += [("hard_errors", v) for v in (-1, 49)]
+        bad += [("sample_rate", v) for v in (7999, 192001)]
+        bad += [(f, v) for f in ("session_id", "external_id", "code", "device_token")
+                for v in ("", " \t ")]
+        for field, value in bad:
+            with self.subTest(field=field, value=value):
+                self.assertEqual(call("POST", "/api/attendance/verify", {**good, field: value})[0], 422)
+        self.assertEqual(self.state(session)["counts"]["present"], 0)
+        self.assertTrue(call("POST", "/api/attendance/verify", good)[1]["accepted"])  # the limits
+
+    def test_teacher_view_survives_old_non_finite_rows(self):
+        session = self.start()
+        self.verify(session, "S1", session["code"])
+        with main.database() as conn:
+            conn.execute("UPDATE attendance SET snr_db=?, sync_snr_db=?", (float("inf"), float("-inf")))
+        row = self.state(session)["present"][0]
+        self.assertEqual((row["external_id"], row["snr_db"], row["sync_snr_db"]), ("S1", None, None))
+
+    def test_root_redirects_to_student_page(self):
+        status, headers, _ = request("GET", "/")
+        self.assertEqual((status, headers["location"]), (307, "/student.html"))
 
     def test_request_id_retry_is_idempotent(self):
         session = self.start()

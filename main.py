@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import os
 import re
 import secrets
@@ -19,9 +20,9 @@ from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 import security
 
@@ -242,12 +243,19 @@ class VerifyRequest(BaseModel):
     device_token: str = Field(min_length=1, max_length=128)
     request_id: Optional[str] = Field(None, max_length=64)
     protocol: Optional[str] = Field(None, max_length=20)
-    snr_db: Optional[float] = None
-    sync_snr_db: Optional[float] = None
-    decode_ms: Optional[int] = None
-    hard_errors: Optional[int] = None
+    snr_db: Optional[float] = Field(None, ge=-100, le=100, allow_inf_nan=False)
+    sync_snr_db: Optional[float] = Field(None, ge=-100, le=100, allow_inf_nan=False)
+    decode_ms: Optional[int] = Field(None, ge=0, le=60_000)
+    hard_errors: Optional[int] = Field(None, ge=0, le=48)
     combined_used: Optional[bool] = None
-    sample_rate: Optional[int] = None
+    sample_rate: Optional[int] = Field(None, ge=8_000, le=192_000)
+
+    @field_validator("session_id", "external_id", "code", "device_token")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("blank")
+        return value
 
 
 def session_view(session: sqlite3.Row) -> dict:
@@ -268,6 +276,12 @@ def teacher_view(session: sqlite3.Row, now: float) -> dict:
         view["code"] = code_for_window(session["secret"], int(now // ROTATION_PERIOD_SEC))
         view["seconds_left"] = round(ROTATION_PERIOD_SEC - now % ROTATION_PERIOD_SEC, 2)
     return view
+
+
+def finite_row(row: sqlite3.Row) -> dict:
+    """Rows saved before validation may hold inf/nan, which JSON cannot carry."""
+    return {key: None if isinstance(value, float) and not math.isfinite(value) else value
+            for key, value in dict(row).items()}
 
 
 def active_session(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
@@ -298,7 +312,7 @@ def teacher_state(session_id: Optional[str] = None):
         else:
             session = active_session(conn)
         sid = session["id"] if session else None
-        present = [dict(r) for r in conn.execute(
+        present = [finite_row(r) for r in conn.execute(
             f"""SELECT a.external_id, COALESCE(s.name, a.external_id) AS name, a.verified_at,
                        a.elapsed_sec, {', '.join('a.' + f for f in TELEMETRY)}
                 FROM attendance a LEFT JOIN students s USING (external_id)
@@ -344,6 +358,11 @@ def student_session():
 def verify_attendance(data: VerifyRequest):
     with database() as conn:
         return verify_acoustic_code(conn, data, clock())
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse("/student.html")
 
 
 if (BASE_DIR / "static").is_dir():

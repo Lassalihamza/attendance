@@ -167,7 +167,7 @@
     <section id="result" class="result-card" aria-live="polite"></section>
   </div>
 
-  <script src="/dsp.js?v=8"></script>
+  <script src="/dsp.js?v=9"></script>
   <script>
     const PARALLEL_CAPTURE_SEC = 5.4; // يغطي Hybrid CSS (5.4s) و BFSK (5.2s) معاً
 
@@ -326,6 +326,35 @@
       }
     }
 
+    // A request whose response never arrived. It may have been recorded, so the next
+    // click sends the same request_id again; the server then repeats its first answer.
+    function pendingVerify(payload) {
+      try {
+        if (payload === undefined) return JSON.parse(sessionStorage.getItem("pending_verify"));
+        if (payload) sessionStorage.setItem("pending_verify", JSON.stringify(payload));
+        else sessionStorage.removeItem("pending_verify");
+      } catch (_) {}
+      return null;
+    }
+
+    async function confirmPending(externalId) {
+      const pending = pendingVerify();
+      if (!pending || pending.external_id !== externalId) return false;
+      statusHintEl.textContent = "جاري التأكد من الطلب السابق...";
+      const session = await fetchSession();
+      // Never report an old session's attendance as today's.
+      if (session.ok && session.sessionId !== pending.session_id) {
+        pendingVerify(null);
+        return false;
+      }
+      const data = await postVerifyWithRetry(pending);
+      pendingVerify(null);
+      if (!data.accepted) return false;      // it never arrived: listen again
+      statusHintEl.textContent = "";
+      showAccepted(data.elapsed_sec, pending.snr_db);
+      return true;
+    }
+
     function setListeningState(listening) {
       submitBtn.classList.toggle("listening", listening);
       submitBtnText.textContent = listening ? "جاري الاستماع للصوت..." : "تسجيل الحضور";
@@ -387,6 +416,8 @@
       submitBtn.disabled = true;
 
       try {
+        if (await confirmPending(externalId)) return;
+
         setListeningState(true);
         statusHintEl.textContent = `جاري الاستماع للصوت (${PARALLEL_CAPTURE_SEC} ثوانٍ)...`;
         const [sessionRes, captureRes] = await Promise.all([
@@ -421,6 +452,7 @@
           ...(sessionRes.audioParams || {})
         });
 
+        if (soundRes.diagnostics) soundRes.diagnostics.trackSettings = captureRes.trackSettings;
         const diagText = formatDiagnostics(soundRes);
 
         if (!soundRes || !soundRes.ok) {
@@ -434,7 +466,7 @@
         const requestId = generateRequestId();
         statusHintEl.textContent = "تم التقاط الإشارة، جاري التحقق من الخادم...";
 
-        const data = await postVerifyWithRetry({
+        const payload = {
           session_id: sessionRes.sessionId,
           external_id: externalId,
           device_token: getDeviceToken(),
@@ -447,7 +479,10 @@
           hard_errors: d.hardErrors ?? null,
           combined_used: typeof d.combinedUsed === "boolean" ? d.combinedUsed : null,
           sample_rate: soundRes.sampleRate
-        });
+        };
+        pendingVerify(payload);
+        const data = await postVerifyWithRetry(payload);
+        pendingVerify(null);
 
         statusHintEl.textContent = "";
         if (data.accepted) {
@@ -458,8 +493,13 @@
       } catch (err) {
         console.error("Attendance error:", err);
         setListeningState(false);
-        statusHintEl.textContent = "";
-        showRejected("حدث خطأ أثناء الاتصال بالخادم أو الميكروفون.");
+        const pending = pendingVerify();
+        if (pending && pending.external_id === externalId) {
+          statusHintEl.textContent = "لم يصل رد الخادم، وقد يكون حضورك مسجلاً. اضغط «تسجيل الحضور» للتأكد.";
+        } else {
+          statusHintEl.textContent = "";
+          showRejected("حدث خطأ أثناء الاتصال بالخادم أو الميكروفون.");
+        }
       } finally {
         setListeningState(false);
         submitBtn.disabled = false;
